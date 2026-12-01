@@ -89,6 +89,9 @@ const ICONS = {
   headphones: 'M4 15v-3a8 8 0 0116 0v3 M4 15h3.5v5H5.5A1.5 1.5 0 014 18.5V15z M20 15h-3.5v5h2a1.5 1.5 0 001.5-1.5V15z',
   play: 'M8 5.5v13l10.5-6.5z',
   pause: 'M7 5h3.5v14H7z M13.5 5H17v14h-3.5z',
+  flame: 'M12 3c.6 3.2 4.5 5.2 4.5 10a4.5 4.5 0 01-9 0c0-2.3 1.2-3.6 2.2-4.6.1 1.8.9 2.9 2 3.3-.6-3.2.1-6 .3-8.7z',
+  sparkle: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
+  bell: 'M6 16v-5a6 6 0 0112 0v5l2 2H4z M10 20.5a2 2 0 004 0',
 };
 const FILLED_ICONS = { starFill: 'star', play: 'play', pause: 'pause' };
 function icon(name) {
@@ -295,6 +298,7 @@ async function signIn(name, pin, create) {
     if (!res.ok) throw new Error(res.error || 'Could not sign in');
   }
   Session = { name: res.name, key: res.name.toLowerCase(), pin };
+  Family = null; familyAt = 0;
   LS.set('ff.session', { name: res.name, pin });
   const local = LS.get('ff.progress.' + Session.key);
   P = mergeProgress(local || emptyProgress(), res.progress);
@@ -312,6 +316,7 @@ async function signOut(msg) {
   LS.del('ff.session');
   Session = { name: '', key: '', pin: '' };
   P = emptyProgress();
+  Family = null; familyAt = 0;
   showLogin(msg);
 }
 
@@ -385,22 +390,43 @@ function showLogin(msg) {
 let P = emptyProgress();
 const RATE_NAMES = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' };
 
-function emptyProgress() { return { v: 1, cards: {}, best: {}, days: [] }; }
+// xp = points per day {"2026-11-30": 120}; friends = {key: {on, t}}
+function emptyProgress() { return { v: 1, cards: {}, best: {}, days: [], xp: {}, friends: {} }; }
 function normalizeProgress(p) {
   p = p && typeof p === 'object' ? p : {};
-  return { v: 1, cards: p.cards && typeof p.cards === 'object' ? p.cards : {}, best: p.best && typeof p.best === 'object' ? p.best : {}, days: Array.isArray(p.days) ? p.days : [] };
+  const obj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+  return { v: 1, cards: obj(p.cards), best: obj(p.best), days: Array.isArray(p.days) ? p.days : [], xp: obj(p.xp), friends: obj(p.friends) };
 }
 function mergeProgress(a, b) {
   a = normalizeProgress(a); b = normalizeProgress(b);
   const out = { v: 1, cards: Object.assign({}, a.cards), best: Object.assign({}, a.best),
-    days: [...new Set(a.days.concat(b.days))].sort().slice(-400) };
+    days: [...new Set(a.days.concat(b.days))].sort().slice(-400),
+    xp: Object.assign({}, a.xp), friends: Object.assign({}, a.friends) };
   for (const id in b.cards) { const s = b.cards[id], o = out.cards[id]; if (!o || (s.t || 0) >= (o.t || 0)) out.cards[id] = s; }
   for (const k in b.best) {
     const v = b.best[k], o = out.best[k];
     out.best[k] = o == null ? v : (k.startsWith('max:') ? Math.max(o, v) : Math.min(o, v));
   }
+  for (const d in b.xp) out.xp[d] = Math.max(+out.xp[d] || 0, +b.xp[d] || 0);
+  trimXp(out.xp);
+  for (const k in b.friends) { const s = b.friends[k], o = out.friends[k]; if (!o || ((s && s.t) || 0) >= ((o && o.t) || 0)) out.friends[k] = s; }
   return out;
 }
+function trimXp(xp) { const ks = Object.keys(xp).sort(); ks.slice(0, Math.max(0, ks.length - 70)).forEach(k => { delete xp[k]; }); }
+
+/* Points: 10 for a correct answer, 2 for a try. */
+function addXP(n) { const d = todayStr(); P.xp[d] = (+P.xp[d] || 0) + n; trimXp(P.xp); }
+function weekStartStr() { const d = new Date(); d.setDate(d.getDate() - d.getDay()); return todayStr(d); } // Sunday
+function xpBetween(xp, from, to) { let s = 0; for (const d in xp) if (d >= from && d <= to) s += +xp[d] || 0; return s; }
+function streakOf(days) {
+  const set = new Set(days); let n = 0; const d = new Date();
+  if (!set.has(todayStr(d))) d.setDate(d.getDate() - 1);
+  while (set.has(todayStr(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function sharedStreak(a, b) { const sb = new Set(b); return streakOf(a.filter(x => sb.has(x))); }
+function isFriend(key) { return !!(P.friends[key] && P.friends[key].on); }
+function setFriend(key, on) { P.friends[key] = { on, t: Date.now() }; saveProgress(); }
 
 function nextState(prev, rating, now) {
   const s = Object.assign({ e: 2.5, i: 0, r: 0, l: 0, k: 0, w: 0 }, prev || {});
@@ -420,7 +446,7 @@ function nextState(prev, rating, now) {
   s.t = now;
   return s;
 }
-function rate(id, rating) { P.cards[id] = nextState(P.cards[id], rating, Date.now()); touchDay(); saveProgress(); }
+function rate(id, rating) { P.cards[id] = nextState(P.cards[id], rating, Date.now()); addXP(rating === 1 ? 2 : 10); touchDay(); saveProgress(); }
 
 // Results from games and quizzes: a miss always brings the card back soon;
 // a correct answer only moves the schedule forward if the card was due.
@@ -429,6 +455,7 @@ function recordResult(id, ok) {
   if (!ok) P.cards[id] = nextState(s, 1, now);
   else if (!s || !s.d || s.d <= now) P.cards[id] = nextState(s, 3, now);
   else P.cards[id] = Object.assign({}, s, { k: (s.k || 0) + 1, t: now });
+  addXP(ok ? 10 : 2);
   touchDay(); saveProgress();
 }
 function restoreState(id, prev) {
@@ -442,12 +469,7 @@ function toggleStar(id) {
 }
 function isStarred(id) { return !!(P.cards[id] && P.cards[id].s); }
 function touchDay() { const d = todayStr(); if (!P.days.includes(d)) { P.days.push(d); P.days = P.days.slice(-400); } }
-function streak() {
-  const set = new Set(P.days); let n = 0; const d = new Date();
-  if (!set.has(todayStr(d))) d.setDate(d.getDate() - 1);
-  while (set.has(todayStr(d))) { n++; d.setDate(d.getDate() - 1); }
-  return n;
-}
+function streak() { return streakOf(P.days); }
 function mastery(id) {
   const s = P.cards[id];
   if (!s || !s.d) return 'new';
@@ -615,9 +637,11 @@ function goHome(keepScroll) {
       h('section', { class: 'hello' },
         h('h2', null, `Hi, ${Session.name}`),
         h('p', { class: 'muted' },
-          st ? `${plural(st, 'day')} in a row. ` : '',
+          st ? `${plural(st, 'day')} in a row · ` : '',
+          `${plural(+P.xp[todayStr()] || 0, 'point')} today. `,
           dueCount ? `${plural(dueCount, 'card')} ready to review.` : 'Nothing due for review right now.')),
       DEMO ? h('div', { class: 'notice small' }, 'Preview mode with sample cards. See README.md to connect your Google Sheet.') : null,
+      familyCard(),
       h('div', { class: 'section-head' }, h('h3', null, 'Categories'),
         h('button', { class: 'link', type: 'button', onclick: () => { Prefs.cats = sel.size === cats.length ? [] : null; savePrefs(); goHome(true); } },
           sel.size === cats.length ? 'Clear all' : 'Select all')),
@@ -633,6 +657,7 @@ function goHome(keepScroll) {
       h('p', { class: 'foot muted small' },
         `${plural(Cards.list.length, 'card')} · updated ${timeAgo(Cards.updated)} · `,
         h('button', { class: 'link', type: 'button', onclick: refreshCards }, 'Refresh')))), keepScroll);
+  refreshFamily();
 }
 
 async function refreshCards() {
@@ -656,6 +681,166 @@ function showInstallHelp() {
     h('li', null, 'Tap the ', h('b', null, 'Share'), ' button (the square with an arrow).'),
     h('li', null, 'Scroll down and tap ', h('b', null, 'Add to Home Screen'), '.'),
     h('li', null, 'Tap ', h('b', null, 'Add'), '. The app now opens full screen like a regular app.')));
+}
+
+/* ---------------- family: leaderboard, friend streaks, cheers, goal ---------------- */
+let Family = null, familyLoading = null, familyAt = 0;
+const fmtNum = n => Number(n || 0).toLocaleString();
+function weeklyGoal(members) { return Math.max(1, members.length) * (+CFG.weeklyGoalPerPerson || 300); }
+function studiedToday(m) { return m.todayXp > 0 || m.days.includes(todayStr()); }
+function myStats() {
+  const t = todayStr();
+  const friends = {}; for (const k in P.friends) if (P.friends[k] && P.friends[k].on) friends[k] = true;
+  return { days: P.days.slice(-120), todayXp: +P.xp[t] || 0, weekXp: xpBetween(P.xp, weekStartStr(), t), friends };
+}
+function demoFamily() {
+  const users = demoUsers(), t = todayStr(), w = weekStartStr();
+  const members = Object.keys(users).map(k => {
+    const p = normalizeProgress(users[k].progress), friends = {};
+    for (const f in p.friends) if (p.friends[f] && p.friends[f].on) friends[f] = true;
+    return { key: k, name: users[k].name, days: p.days.slice(-120), todayXp: +p.xp[t] || 0, weekXp: xpBetween(p.xp, w, t), friends };
+  });
+  const msgs = LS.get('ff.demoMsgs', []);
+  const inbox = msgs.map((m, id) => Object.assign({ id }, m)).filter(m => m.to === Session.key && !m.seen)
+    .map(m => ({ id: m.id, from: (users[m.from] || {}).name || m.from, fromKey: m.from, type: m.type }));
+  const sent = msgs.filter(m => m.from === Session.key && m.day === t).map(m => ({ to: m.to, type: m.type }));
+  return { ok: true, members, inbox, sent };
+}
+async function loadFamily() {
+  if (!Session.key) return false;
+  let res;
+  try {
+    if (dirty) await syncNow();
+    res = DEMO ? demoFamily() : await apiPost({ action: 'family', username: Session.name, pin: Session.pin, today: todayStr(), weekStart: weekStartStr() });
+  } catch (e) { return false; }
+  if (!res || !res.ok || !Array.isArray(res.members)) return false;
+  const before = JSON.stringify(Family && Family.raw);
+  Family = { raw: res, members: res.members, inbox: res.inbox || [], sent: res.sent || [] };
+  const me = Family.members.find(m => m.key === Session.key);
+  if (me) Object.assign(me, myStats()); // this phone has the freshest numbers for you
+  familyAt = Date.now();
+  LS.set('ff.family.' + Session.key, Family);
+  return JSON.stringify(res) !== before;
+}
+function refreshFamily(force) {
+  if (!Family) Family = LS.get('ff.family.' + Session.key, null);
+  if (familyLoading || (!force && Date.now() - familyAt < 30000)) return familyLoading;
+  familyLoading = loadFamily().then(changed => {
+    familyLoading = null;
+    if (changed && currentView === 'home') goHome(true);
+    if (currentView === 'family') goFamily(true);
+    return changed;
+  });
+  return familyLoading;
+}
+async function sendMessage(toKey, type) {
+  if (DEMO) {
+    const msgs = LS.get('ff.demoMsgs', []), t = todayStr();
+    if (msgs.some(m => m.from === Session.key && m.to === toKey && m.type === type && m.day === t))
+      return { ok: false, error: type === 'cheer' ? 'You already sent them a high-five today.' : 'You already nudged them today.' };
+    msgs.push({ from: Session.key, to: toKey, type, day: t, seen: false });
+    LS.set('ff.demoMsgs', msgs);
+    return { ok: true };
+  }
+  try { return await apiPost({ action: 'send', username: Session.name, pin: Session.pin, to: toKey, type, today: todayStr() }); }
+  catch (e) { return { ok: false, error: 'Could not reach the server. Check your connection.' }; }
+}
+function markInboxSeen() {
+  if (!Family || !Family.inbox.length) return;
+  const ids = Family.inbox.map(m => m.id);
+  Family.inbox = [];
+  LS.set('ff.family.' + Session.key, Family);
+  if (DEMO) { const msgs = LS.get('ff.demoMsgs', []); ids.forEach(i => { if (msgs[i]) msgs[i].seen = true; }); LS.set('ff.demoMsgs', msgs); return; }
+  apiPost({ action: 'seen', username: Session.name, pin: Session.pin, ids }).catch(() => { });
+}
+function alreadySent(toKey, type) { return !!(Family && Family.sent.some(s => s.to === toKey && s.type === type)); }
+async function doSend(m, type, button) {
+  button.disabled = true;
+  const res = await sendMessage(m.key, type);
+  if (res && res.ok) {
+    Family.sent.push({ to: m.key, type });
+    toast(type === 'cheer' ? `High-five sent to ${m.name}!` : `Nudge sent to ${m.name}.`);
+  } else toast((res && res.error) || 'Could not send.');
+  if (currentView === 'family') goFamily(true); else if (currentView === 'home') goHome(true);
+}
+function goalBlock(members) {
+  const goal = weeklyGoal(members), total = members.reduce((s, m) => s + (+m.weekXp || 0), 0);
+  const pct = Math.min(100, Math.round(total / goal * 100));
+  return h('div', { class: 'goal' },
+    h('div', { class: 'goal-head' }, h('b', null, 'Family goal this week'), h('span', { class: 'muted small' }, `${fmtNum(total)} / ${fmtNum(goal)}`)),
+    h('div', { class: 'goal-bar' + (pct >= 100 ? ' done' : '') }, h('span', { style: { width: pct + '%' } })),
+    h('p', { class: 'muted small' }, pct >= 100 ? 'Goal reached! Great teamwork.' : `${fmtNum(goal - total)} points to go. Weeks start on Sunday.`));
+}
+function inboxBlock() {
+  if (!Family || !Family.inbox.length) return null;
+  const items = Family.inbox.slice(-3).map(m => h('div', { class: 'inbox-item ' + m.type },
+    h('span', { class: 'inbox-ico' }, icon(m.type === 'cheer' ? 'sparkle' : 'bell')),
+    h('span', { class: 'grow' }, m.type === 'cheer' ? h('span', null, h('b', null, m.from), ' sent you a high-five!') : h('span', null, h('b', null, m.from), ' nudged you to study today.'))));
+  return h('div', { class: 'inbox' }, items,
+    h('button', { class: 'link', type: 'button', onclick: () => { markInboxSeen(); goHome(true); } }, 'Got it'));
+}
+function familyCard() {
+  if (!Family) Family = LS.get('ff.family.' + Session.key, null);
+  if (!Family) return h('section', { class: 'family-card muted small' }, 'Loading family…');
+  const members = Family.members.map(m => (m.key === Session.key ? Object.assign({}, m, myStats()) : m));
+  const friends = members.filter(m => m.key !== Session.key && isFriend(m.key));
+  return h('section', { class: 'family-card' },
+    inboxBlock(),
+    goalBlock(members),
+    friends.length ? h('div', { class: 'friend-chips' }, friends.map(f => {
+      const n = sharedStreak(P.days, f.days);
+      return h('span', { class: 'fchip' + (studiedToday(f) ? ' done' : '') }, icon('flame'), ` ${n} with ${f.name}`);
+    })) : null,
+    btn('Leaderboard and friends', () => goFamily(), 'ghost'));
+}
+
+function goFamily(keep) {
+  const s = screen({ title: 'Family', view: 'family', backIcon: 'left', noProgress: true });
+  if (keep !== true) refreshFamily(true);
+  if (!Family) { s.set(h('p', { class: 'muted center' }, 'Loading family…')); return; }
+  const today = todayStr();
+  const members = Family.members.map(m => (m.key === Session.key ? Object.assign({}, m, myStats()) : m))
+    .sort((a, b) => b.weekXp - a.weekXp || a.name.localeCompare(b.name));
+  const others = members.filter(m => m.key !== Session.key);
+
+  const board = members.map((m, i) => {
+    const me = m.key === Session.key, did = studiedToday(m), str = streakOf(m.days);
+    const actions = me ? null : h('div', { class: 'lb-actions' },
+      (() => { const b = h('button', { class: 'chip-btn', type: 'button', disabled: alreadySent(m.key, 'cheer') }, icon('sparkle'), alreadySent(m.key, 'cheer') ? ' Sent' : ' High-five'); b.onclick = () => doSend(m, 'cheer', b); return b; })(),
+      !did ? (() => { const b = h('button', { class: 'chip-btn nudge', type: 'button', disabled: alreadySent(m.key, 'nudge') }, icon('bell'), alreadySent(m.key, 'nudge') ? ' Nudged' : ' Nudge'); b.onclick = () => doSend(m, 'nudge', b); return b; })() : null);
+    return h('div', { class: 'lb-row' + (me ? ' me' : '') },
+      h('span', { class: 'lb-rank' + (i < 3 && m.weekXp > 0 ? ' r' + (i + 1) : '') }, String(i + 1)),
+      h('span', { class: 'avatar sm' }, (m.name[0] || '?').toUpperCase()),
+      h('div', { class: 'lb-main' },
+        h('div', { class: 'lb-name' }, m.name, me ? h('span', { class: 'muted' }, ' (you)') : null),
+        h('div', { class: 'lb-meta' }, h('span', { class: 'flame' + (str ? '' : ' off') }, icon('flame'), ` ${str}`), did ? ' · studied today' : ' · not yet today'),
+        actions),
+      h('div', { class: 'lb-xp' }, fmtNum(m.weekXp), h('small', null, 'pts')));
+  });
+
+  const friendRows = others.length ? others.map(m => {
+    const on = isFriend(m.key);
+    if (!on) return h('div', { class: 'fr-row' },
+      h('span', { class: 'avatar sm' }, (m.name[0] || '?').toUpperCase()),
+      h('div', { class: 'grow' }, h('b', null, m.name), h('div', { class: 'muted small' }, 'Study on the same days to build a streak together.')),
+      btn('Add', () => { setFriend(m.key, true); goFamily(true); }, 'primary small-btn'));
+    const n = sharedStreak(P.days, m.days), meDid = P.days.includes(today), themDid = studiedToday(m);
+    const status = meDid && themDid ? 'You both studied today. Streak safe!'
+      : meDid ? `Waiting on ${m.name} today.` : themDid ? `${m.name} studied today. Your turn!` : 'Neither of you has studied yet today.';
+    return h('div', { class: 'fr-row on' },
+      h('span', { class: 'fr-count' + (n ? '' : ' off') }, icon('flame'), h('b', null, String(n))),
+      h('div', { class: 'grow' }, h('b', null, `You & ${m.name}`), h('div', { class: 'small ' + (meDid && themDid ? 'ok-text' : 'muted') }, status)),
+      h('button', { class: 'link small', type: 'button', onclick: () => { setFriend(m.key, false); goFamily(true); } }, 'Remove'));
+  }) : [h('p', { class: 'muted small' }, 'When other family members create accounts, they appear here.')];
+
+  s.set([
+    inboxBlock(),
+    h('section', { class: 'family-card' }, goalBlock(members)),
+    h('div', { class: 'section-head' }, h('h3', null, 'This week'), h('span', { class: 'muted small' }, 'Resets Sunday')),
+    h('div', { class: 'lb' }, board),
+    h('div', { class: 'section-head' }, h('h3', null, 'Friend streaks')),
+    h('div', { class: 'fr-list' }, friendRows),
+    h('p', { class: 'muted small center' }, 'Points: 10 for each right answer, 2 for each try. High-fives and nudges show up the next time someone opens the app.')]);
 }
 
 /* ---------------- browse ---------------- */

@@ -554,7 +554,8 @@ MODES.match = function () {
     function done(ms) {
       finished = true; cancelAnimationFrame(raf);
       const prev = P.best[key], record = !prev || ms < prev;
-      if (record) { P.best[key] = Math.round(ms); touchDay(); saveProgress(); }
+      if (record) P.best[key] = Math.round(ms);
+      addXP(30); touchDay(); saveProgress(); // a cleared board is worth 30 points
       setTimeout(() => {
         s.count(fmt(ms));
         s.set(resultPanel({
@@ -1076,6 +1077,7 @@ MODES.listen = function () {
         }
         showCard(true);
         await say(sd.back); if (my !== token) return;
+        if (r === 0) { addXP(2); touchDay(); saveProgress(); } // 2 points per card heard
         await wait(1500); if (my !== token) return;
       }
       if (i >= list.length - 1) { stop(); toast('Finished the list'); return; }
