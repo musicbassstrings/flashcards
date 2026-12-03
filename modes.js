@@ -594,6 +594,7 @@ MODES.match = function () {
 // Levels: every 3 dunks moves up a level. Level N hides N words, allows 4 + 2(N-1) misses,
 // and the man gets fatter. Levels reset each new day.
 const DUNKS_PER_LEVEL = 3;
+const DUNK_WORD_PTS = 10; // per hidden word solved, dunked or not
 const dunkMisses = level => 4 + 2 * (level - 1);
 const STOP = new Set(['which', 'their', 'there', 'these', 'those', 'about', 'would', 'could', 'should', 'shall', 'unto', 'where', 'while', 'being', 'thine', 'other']);
 const DUNK_SVG = `
@@ -696,10 +697,13 @@ MODES.dunk = function () {
   function game() {
     if (idx >= order.length) { order = prioritize(base); idx = 0; }
     const c = order[idx++], pz = pickPuzzle(c, level), maxMiss = dunkMisses(level);
-    const inRange = i => pz.ranges.some(r => i >= r.s && i < r.e);
-    const need = new Set();
-    pz.ranges.forEach(r => { for (let i = r.s; i < r.e; i++) if (/[a-z]/i.test(pz.text[i])) need.add(pz.text[i].toLowerCase()); });
-    const used = new Set(), keys = {};
+    // The hidden words are guessed one at a time; only the current word's letters count.
+    // One pool of balls (misses) covers the whole card. 10 points per word solved.
+    const rangeOf = i => pz.ranges.findIndex(r => i >= r.s && i < r.e);
+    const lettersOf = r => { const set = new Set(); for (let i = r.s; i < r.e; i++) if (/[a-z]/i.test(pz.text[i])) set.add(pz.text[i].toLowerCase()); return set; };
+    const wordsIn = r => Math.max(1, pz.text.slice(r.s, r.e).split(/\s+/).filter(w => /[a-z]/i.test(w)).length);
+    let cur = 0, need = lettersOf(pz.ranges[0]), used = new Set(), solvedWords = 0;
+    const keys = {};
     let misses = 0, over = false;
     const best = P.best['max:dunk'] || 0;
     s.count(levelLabel());
@@ -717,18 +721,24 @@ MODES.dunk = function () {
         if (/^\s+$/.test(tok)) { parts.push(' '); i += tok.length; continue; }
         const word = h('span', { class: 'pw' });
         for (const ch of tok) {
-          if (inRange(i) && /[a-z]/i.test(ch)) {
-            const shown = used.has(ch.toLowerCase());
-            word.append(h('span', { class: 'slot' + (shown ? ' shown' : over ? ' missed' : '') }, shown || over ? ch : ' '));
-          } else word.append(h('span', { class: inRange(i) ? 'fixed' : 'ctx-ch' }, ch));
+          const r = rangeOf(i);
+          if (r >= 0 && /[a-z]/i.test(ch)) {
+            // solved words show fully; the current word shows guessed letters; later words wait
+            const shown = r < cur || (r === cur && used.has(ch.toLowerCase()));
+            const state = shown ? ' shown' : over ? ' missed' : r === cur ? ' current' : ' later';
+            word.append(h('span', { class: 'slot' + state }, shown || over ? ch : '\u00a0'));
+          } else word.append(h('span', { class: r >= 0 ? 'fixed' : 'ctx-ch' }, ch));
           i += ch.length;
         }
         parts.push(word);
       }
       puzzle.replaceChildren(...parts);
     }
-    const what = pz.whole ? 'the answer' : pz.ranges.length > 1 ? `the ${pz.ranges.length} missing words` : 'the missing word';
-    const msg = h('p', { class: 'dunk-msg' }, `Guess ${what} one letter at a time. Each right letter hits the target. Finish to dunk him! ${maxMiss} misses and he stays dry.`);
+    const total = pz.ranges.length;
+    const intro = () => total > 1
+      ? `Word ${cur + 1} of ${total}: guess the highlighted word one letter at a time. Solve all ${total} words to dunk him! ${maxMiss - misses} misses left.`
+      : `Guess ${pz.whole ? 'the answer' : 'the missing word'} one letter at a time. Each right letter hits the target. Finish to dunk him! ${maxMiss} misses and he stays dry.`;
+    const msg = h('p', { class: 'dunk-msg' }, intro());
     const kb = h('div', { class: 'kb' }, ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map(row =>
       h('div', { class: 'kb-row' }, row.split('').map(l => {
         const b = h('button', { type: 'button', class: 'key', 'aria-label': 'Letter ' + l.toUpperCase() }, l.toUpperCase());
@@ -742,13 +752,29 @@ MODES.dunk = function () {
       const b = keys[l]; b.disabled = true;
       if (need.has(l)) {
         b.classList.add('hit'); paintPuzzle();
-        if ([...need].every(x => used.has(x))) win();
-        else throwBall('hit');
+        if (![...need].every(x => used.has(x))) { throwBall('hit'); return; }
+        // this word is solved
+        solvedWords += wordsIn(pz.ranges[cur]);
+        cur++;
+        if (cur >= total) { win(); return; }
+        throwBall('hit');
+        nextWord();
       } else {
         b.classList.add('miss'); misses++; paintBalls();
         throwBall('miss', () => replay(svg, 'taunt'));
         if (misses >= maxMiss) setTimeout(() => lose(false), 700);
+        else if (total > 1) msg.textContent = intro();
       }
+    }
+    // Move on to the next hidden word with a fresh keyboard.
+    function nextWord() {
+      need = lettersOf(pz.ranges[cur]); used = new Set();
+      setTimeout(() => {
+        if (over) return;
+        Object.values(keys).forEach(k => { k.disabled = false; k.classList.remove('hit', 'miss'); });
+        paintPuzzle();
+        msg.replaceChildren(h('b', { class: 'ok-text' }, `Word ${cur} solved! `), intro());
+      }, 450);
     }
     const replay = (el, cls) => { el.classList.remove(cls); void el.getBoundingClientRect(); el.classList.add(cls); };
     // kind: 'miss' flies past the target, 'hit' bounces off it, 'final' strikes the bullseye.
@@ -786,8 +812,7 @@ MODES.dunk = function () {
     function win() {
       over = true; guessFn = null; run++;
       if (run > best) { P.best['max:dunk'] = run; }
-      const words = Math.max(1, pz.ranges.reduce((n, r) => n + pz.text.slice(r.s, r.e).split(/\s+/).filter(w => /[a-z]/i.test(w)).length, 0));
-      const pts = words * PTS.typedWord; // 15 per word solved, so more blanks pay more
+      const pts = solvedWords * DUNK_WORD_PTS;
       recordResult(c.id, true, pts);
       showArt();
       throwBall('final', () => { svg.classList.add('dunked'); replay(art, 'shake'); });
@@ -797,19 +822,21 @@ MODES.dunk = function () {
       saveDailyLevel('dunk', { level, count: dunks });
       s.count(levelLabel());
       msg.replaceChildren(h('b', { class: 'splash-text' }, 'SPLASH! You dunked him!'), ` ${ptsLabel(pts)}. ${run > 1 ? `That's ${run} dunks in a row.` : ''}${run > best && best ? ' New record!' : ''}`,
-        up ? h('span', { class: 'level-up' }, `LEVEL UP! Level ${level}: ${level} blanks per card, ${dunkMisses(level)} misses allowed, and he's getting bigger.`) : null);
+        up ? h('span', { class: 'level-up' }, `LEVEL UP! Level ${level}: ${level} blanks per card, ${dunkMisses(level)} misses allowed, and he's getting bigger.`) : '');
       actions.replaceChildren(btn('Next card', game, 'primary big'));
       kb.classList.add('done');
     }
     function lose(gaveUp) {
       if (over) return;
       over = true; guessFn = null; run = 0;
-      recordResult(c.id, false);
+      const pts = solvedWords * DUNK_WORD_PTS; // words already solved still count
+      recordResult(c.id, false, pts || PTS.tryAgain);
       paintPuzzle();
       showArt();
       svg.classList.add('cheer'); // he stays dry and gloats
       s.count(levelLabel());
-      msg.replaceChildren(h('b', { class: 'bad-text' }, 'He stayed dry!'), gaveUp ? ' You gave up this one. The answer is shown above.' : ' Out of throws. The answer is shown above.');
+      msg.replaceChildren(h('b', { class: 'bad-text' }, 'He stayed dry!'), gaveUp ? ' You gave up this one.' : ' Out of throws.',
+        pts ? ` You still earned ${ptsLabel(pts)} for the words you solved.` : '', ' The answer is shown above.');
       actions.replaceChildren(btn('Next card', game, 'primary big'));
       kb.classList.add('done');
     }

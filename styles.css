@@ -364,6 +364,8 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.4; }
 .puzzle.ctx .slot { font-weight: 750; font-size: 16px; min-width: .72em; margin: 0 1px; border-bottom-width: 2px; line-height: 1.1; }
 .slot.shown { border-color: var(--ok); color: var(--ok); }
 .slot.missed { border-color: var(--bad); color: var(--bad); }
+.slot.current { border-color: var(--primary); background: var(--primary-soft); }
+.slot.later { border-color: var(--line); }
 .fixed { font-weight: 750; }
 .ctx-ch { color: var(--muted); }
 .dunk-msg { text-align: center; color: var(--muted); font-size: 14px; }
