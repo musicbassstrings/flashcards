@@ -599,6 +599,7 @@ const MODE_LIST = [
 
 function goHome(keepScroll) {
   currentView = 'home';
+  if (applyUpdateIfIdle()) return; // a new version arrived during a game
   const cats = allCategories(), sel = new Set(selectedCats()), now = Date.now();
   const stats = cat => {
     const cs = Cards.list.filter(x => x.cat === cat);
@@ -914,16 +915,44 @@ async function boot() {
   }
 }
 
+/* ---------------- app updates ----------------
+   The offline helper (sw.js) always checks for newer files. When a new version of it
+   takes over, reload once so the new app files are used. A reload never interrupts a
+   game: if one is in progress, it waits until the next return to the home screen. */
+let updatePending = false;
+function registerUpdates() {
+  if (!('serviceWorker' in navigator) || location.protocol !== 'https:') return;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(() => { });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || updatePending) return; // first install: nothing old to replace
+    updatePending = true;
+    applyUpdateIfIdle();
+  });
+}
+function applyUpdateIfIdle() {
+  if (!updatePending || !['home', 'login', 'error', ''].includes(currentView)) return false;
+  if (dirty && Session.key) LS.set('ff.progress.' + Session.key, P); // progress is saved locally and syncs after reload
+  location.reload();
+  return true;
+}
+function checkForUpdate() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => { });
+}
+
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
     if (dirty && Session.key) { clearTimeout(syncTimer); syncNow(true); }
-  } else if (Session.key && Date.now() - lastPull > 30000) {
-    ensureCards().catch(() => { });
-    pullProgress();
+  } else {
+    checkForUpdate();
+    if (Session.key && Date.now() - lastPull > 30000) {
+      ensureCards().catch(() => { });
+      pullProgress();
+    }
   }
 });
 
 document.addEventListener('DOMContentLoaded', () => {
   boot();
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+  registerUpdates();
 });
