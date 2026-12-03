@@ -592,7 +592,6 @@ MODES.match = function () {
 
 /* ---------------- Dunk Tank (letter guessing game) ---------------- */
 const DUNK_MAX = 6;
-const DUNK_HITS = [[-15, -12], [14, 13], [-13, 12], [12, -14], [-5, 6], [0, 0]];
 const STOP = new Set(['which', 'their', 'there', 'these', 'those', 'about', 'would', 'could', 'should', 'shall', 'unto', 'where', 'while', 'being', 'thine', 'other']);
 const DUNK_SVG = `
 <svg viewBox="0 0 240 200" class="dunk-svg" role="img" aria-label="A man sitting over a dunk tank">
@@ -617,22 +616,34 @@ const DUNK_SVG = `
     <circle cx="86" cy="57" r="1.5" class="eye"/>
     <circle cx="94" cy="57" r="1.5" class="eye"/>
     <path d="M85 63 Q90 67 95 63" class="mouth"/>
-    <path d="M85 63 Q90 60 95 63" class="mouth worried"/>
+    <path d="M83.5 57.5 Q86 54.5 88.5 57.5" class="eye-laugh"/>
+    <path d="M91.5 57.5 Q94 54.5 96.5 57.5" class="eye-laugh"/>
+    <path d="M84 61.5 Q90 72 96 61.5 Z" class="mouth-laugh"/>
     <path d="M76 49 H104" class="hat-brim"/>
     <rect x="81" y="40" width="18" height="9" rx="1.5" class="hat"/>
   </g>
   <g class="seat"><rect x="58" y="98" width="110" height="7" rx="2"/></g>
   <rect x="24" y="126" width="140" height="64" rx="4" class="water-front"/>
   <rect x="20" y="104" width="148" height="90" rx="8" class="tank-front"/>
+  <text x="108" y="100" class="haha">HA HA!</text>
   <g class="splash">
-    <circle cx="90" cy="128" r="4" style="--dx:-34px;--dy:-46px"/>
-    <circle cx="90" cy="128" r="3" style="--dx:-14px;--dy:-62px"/>
-    <circle cx="90" cy="128" r="5" style="--dx:10px;--dy:-58px"/>
-    <circle cx="90" cy="128" r="3" style="--dx:32px;--dy:-44px"/>
-    <circle cx="90" cy="128" r="4" style="--dx:-50px;--dy:-20px"/>
-    <circle cx="90" cy="128" r="3" style="--dx:48px;--dy:-24px"/>
+    <ellipse class="plume" cx="90" cy="128" rx="10" ry="5"/>
+    <ellipse class="ripple" cx="90" cy="127" rx="12" ry="3"/>
+    <circle cx="90" cy="126" r="5" style="--dx:-58px;--dy:-70px"/>
+    <circle cx="90" cy="126" r="4" style="--dx:-30px;--dy:-96px"/>
+    <circle cx="90" cy="126" r="6" style="--dx:-6px;--dy:-112px"/>
+    <circle cx="90" cy="126" r="4" style="--dx:18px;--dy:-100px"/>
+    <circle cx="90" cy="126" r="5" style="--dx:44px;--dy:-80px"/>
+    <circle cx="90" cy="126" r="3" style="--dx:66px;--dy:-52px"/>
+    <circle cx="90" cy="126" r="3" style="--dx:-76px;--dy:-40px"/>
+    <circle cx="90" cy="126" r="4" style="--dx:-44px;--dy:-28px"/>
+    <circle cx="90" cy="126" r="3" style="--dx:34px;--dy:-34px"/>
+    <circle cx="90" cy="126" r="2.5" style="--dx:-20px;--dy:-60px"/>
+    <circle cx="90" cy="126" r="2.5" style="--dx:6px;--dy:-76px"/>
+    <circle cx="90" cy="126" r="3" style="--dx:58px;--dy:-108px"/>
+    <circle cx="90" cy="126" r="3" style="--dx:-64px;--dy:-104px"/>
+    <circle cx="90" cy="126" r="2" style="--dx:82px;--dy:-22px"/>
   </g>
-  <circle cx="12" cy="186" r="6" class="ball"/>
 </svg>`;
 
 function pickPuzzle(card) {
@@ -692,7 +703,7 @@ MODES.dunk = function () {
       }
       puzzle.replaceChildren(...parts);
     }
-    const msg = h('p', { class: 'dunk-msg' }, `Guess the ${pz.whole ? 'answer' : 'missing word'} one letter at a time. ${DUNK_MAX} misses and he gets dunked!`);
+    const msg = h('p', { class: 'dunk-msg' }, `Guess the ${pz.whole ? 'answer' : 'missing word'} one letter at a time. Each right letter hits the target. Finish it to dunk him! ${DUNK_MAX} misses and he stays dry.`);
     const kb = h('div', { class: 'kb' }, ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map(row =>
       h('div', { class: 'kb-row' }, row.split('').map(l => {
         const b = h('button', { type: 'button', class: 'key', 'aria-label': 'Letter ' + l.toUpperCase() }, l.toUpperCase());
@@ -707,28 +718,45 @@ MODES.dunk = function () {
       if (need.has(l)) {
         b.classList.add('hit'); paintPuzzle();
         if ([...need].every(x => used.has(x))) win();
+        else throwBall('hit');
       } else {
-        b.classList.add('miss'); misses++; paintBalls(); throwBall(misses);
-        if (misses >= DUNK_MAX) setTimeout(() => lose(false), 450);
-        else { svg.classList.remove('wobble'); void svg.getBoundingClientRect(); svg.classList.add('wobble'); }
+        b.classList.add('miss'); misses++; paintBalls();
+        throwBall('miss', () => replay(svg, 'taunt'));
+        if (misses >= DUNK_MAX) setTimeout(() => lose(false), 700);
       }
     }
-    function throwBall(n) {
-      const [ox, oy] = DUNK_HITS[n - 1], tx = 214 + ox, ty = 94 + oy;
-      const ball = svg.querySelector('.ball');
-      const mark = () => {
-        const m = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-        m.setAttribute('cx', tx); m.setAttribute('cy', ty); m.setAttribute('r', n === DUNK_MAX ? 4 : 2.6);
-        m.setAttribute('class', 'hitmark');
-        svg.querySelector('.hits').append(m);
-      };
+    const replay = (el, cls) => { el.classList.remove(cls); void el.getBoundingClientRect(); el.classList.add(cls); };
+    // kind: 'miss' flies past the target, 'hit' bounces off it, 'final' strikes the bullseye.
+    function throwBall(kind, then) {
+      const ball = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      ball.setAttribute('cx', 12); ball.setAttribute('cy', 186); ball.setAttribute('r', 6);
+      ball.setAttribute('class', 'ball');
+      svg.append(ball);
+      const T = (x, y) => ({ transform: `translate(${x - 12}px,${y - 186}px)`, opacity: 1 });
+      let frames, contact;
+      if (kind === 'miss') {
+        const p = pick([
+          [[110, 64], [234, 24], [262, 4]],    // sails over the top
+          [[96, 116], [176, 170], [192, 206]],  // falls short
+          [[122, 96], [238, 132], [266, 154]],  // goes wide underneath
+        ]);
+        frames = [T(12, 186), Object.assign(T(...p[0]), { offset: 0.35 }), Object.assign(T(...p[1]), { offset: 0.8 }), Object.assign(T(...p[2]), { opacity: 0 })];
+        contact = 0.8;
+      } else {
+        const fin = kind === 'final';
+        const tx = 214 + (fin ? 0 : pick([-9, -5, 5, 9])), ty = 94 + (fin ? 0 : pick([-8, -4, 4, 8]));
+        frames = [T(12, 186), Object.assign(T((12 + tx) / 2, ty - 56), { offset: 0.3 }), Object.assign(T(tx, ty), { offset: 0.55 })];
+        frames = frames.concat(fin
+          ? [Object.assign(T(tx - 20, ty + 34), { opacity: 0 })]
+          : [Object.assign(T(tx - 36, ty + 28), { offset: 0.8 }), Object.assign(T(tx - 56, 198), { opacity: 0 })]);
+        contact = 0.55;
+      }
+      const dur = 700;
+      const atContact = () => { if (kind !== 'miss') replay(svg.querySelector('.target'), 'struck'); if (then) then(); };
       if (ball.animate) {
-        const a = ball.animate([
-          { transform: 'translate(0px,0px)', opacity: 1 },
-          { transform: `translate(${(tx - 12) / 2}px,${ty - 186 - 50}px)`, opacity: 1, offset: 0.5 },
-          { transform: `translate(${tx - 12}px,${ty - 186}px)`, opacity: 1 }], { duration: 420, easing: 'ease-out' });
-        a.onfinish = mark;
-      } else mark();
+        ball.animate(frames, { duration: dur, easing: 'linear' }).onfinish = () => ball.remove();
+        setTimeout(atContact, dur * contact);
+      } else { ball.remove(); atContact(); }
     }
     function win() {
       over = true; guessFn = null; run++;
@@ -737,9 +765,9 @@ MODES.dunk = function () {
       const pts = words * PTS.typedWord; // 15 per word solved
       recordResult(c.id, true, pts);
       showArt();
-      svg.classList.add('cheer');
+      throwBall('final', () => { svg.classList.add('dunked'); replay(art, 'shake'); });
       s.count(`${run} in a row`);
-      msg.replaceChildren(h('b', { class: 'ok-text' }, 'Safe and dry!'), ` ${ptsLabel(pts)}. ${run > 1 ? `That's ${run} in a row.` : ''}${run > best && best ? ' New record!' : ''}`);
+      msg.replaceChildren(h('b', { class: 'splash-text' }, 'SPLASH! You dunked him!'), ` ${ptsLabel(pts)}. ${run > 1 ? `That's ${run} dunks in a row.` : ''}${run > best && best ? ' New record!' : ''}`);
       actions.replaceChildren(btn('Next card', game, 'primary big'));
       kb.classList.add('done');
     }
@@ -749,9 +777,9 @@ MODES.dunk = function () {
       recordResult(c.id, false);
       paintPuzzle();
       showArt();
-      setTimeout(() => svg.classList.add('dunked'), 150);
+      svg.classList.add('cheer'); // he stays dry and gloats
       s.count('');
-      msg.replaceChildren(h('b', { class: 'bad-text' }, 'SPLASH!'), gaveUp ? ' He went in anyway. The answer is shown above.' : ' The answer is shown above.');
+      msg.replaceChildren(h('b', { class: 'bad-text' }, 'He stayed dry!'), gaveUp ? ' You gave up this one. The answer is shown above.' : ' Out of throws. The answer is shown above.');
       actions.replaceChildren(btn('Next card', game, 'primary big'));
       kb.classList.add('done');
     }

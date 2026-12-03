@@ -299,16 +299,38 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.4; }
 .man .arm { stroke: #F1C27D; stroke-width: 5; stroke-linecap: round; }
 .man .skin { fill: #F1C27D; } .man .eye { fill: #222; }
 .man .mouth { fill: none; stroke: #222; stroke-width: 1.6; stroke-linecap: round; }
-.man .mouth.worried { display: none; }
+.man .eye-laugh { display: none; fill: none; stroke: #222; stroke-width: 1.7; stroke-linecap: round; }
+.man .mouth-laugh { display: none; fill: #8A2B1F; stroke: #222; stroke-width: 1; stroke-linejoin: round; transform-box: view-box; transform-origin: 90px 62px; }
+.haha { opacity: 0; font: 800 11px -apple-system, system-ui, sans-serif; fill: var(--blue); transform-box: view-box; transform-origin: 124px 96px; }
 .man .hat { fill: #F2D06B; } .man .hat-brim { stroke: #D4A73A; stroke-width: 3; stroke-linecap: round; }
-.splash circle { fill: #7FC4F0; opacity: 0; transform-box: view-box; }
+.splash circle { fill: #6FBDF0; opacity: 0; transform-box: view-box; }
+.splash .plume { fill: #A9DCF7; opacity: 0; transform-box: view-box; transform-origin: 90px 130px; }
+.splash .ripple { fill: none; stroke: #6FBDF0; stroke-width: 2; opacity: 0; transform-box: view-box; transform-origin: 90px 127px; }
+.target { transform-box: view-box; transform-origin: 214px 94px; }
+.target.struck { animation: struck .35s ease-out; }
+.dunk-svg.taunt .man { animation: hop .4s ease-in-out 1; }
+.water, .water-front { transform-box: view-box; transform-origin: 94px 190px; }
+.dunk-svg.dunked .water, .dunk-svg.dunked .water-front { animation: surge .8s ease-out .5s; }
+.dunk-svg.dunked .splash .plume { animation: plume .8s ease-out .48s forwards; }
+.dunk-svg.dunked .splash .ripple { animation: ripple 1s ease-out .55s forwards; }
+.dunk-art.shake { animation: shake .45s ease-in-out .5s; }
+@keyframes struck { 0% { transform: scale(1); } 35% { transform: scale(1.14) rotate(-6deg); } 70% { transform: scale(.96) rotate(3deg); } 100% { transform: scale(1); } }
+@keyframes plume { 0% { opacity: .95; transform: scale(1, 1); } 40% { opacity: .9; transform: scale(2.4, 11); } 100% { opacity: 0; transform: scale(3.4, 4); } }
+@keyframes ripple { 0% { opacity: .9; transform: scale(1); } 100% { opacity: 0; transform: scale(6, 4); } }
+@keyframes surge { 0% { transform: translateY(0); } 25% { transform: translateY(-9px) scaleY(1.08); } 55% { transform: translateY(3px); } 80% { transform: translateY(-2px); } 100% { transform: translateY(0); } }
+@keyframes shake { 15%, 55% { transform: translate(-5px, 2px); } 35%, 75% { transform: translate(5px, -2px); } 100% { transform: translate(0, 0); } }
 .dunk-svg.wobble .seat { animation: wobble .35s; }
 .dunk-svg.wobble .man { animation: wobble-man .35s; }
 .dunk-svg.dunked .seat { transform: rotate(-72deg); }
-.dunk-svg.dunked .man { transform: translateY(64px); }
-.dunk-svg.dunked .mouth { display: none; } .dunk-svg.dunked .mouth.worried { display: inline; }
-.dunk-svg.dunked .splash circle { animation: splash .8s ease-out .5s forwards; }
-.dunk-svg.dunked .target { animation: flash .3s 2; }
+.dunk-svg.dunked .man { transform: translateY(56px); } /* his face stays above the water */
+/* In the water he laughs: happy squinted eyes and a wide open grin that wiggles */
+.dunk-svg.dunked .man .mouth, .dunk-svg.dunked .man .eye { display: none; }
+.dunk-svg.dunked .man .eye-laugh, .dunk-svg.dunked .man .mouth-laugh { display: inline; }
+.dunk-svg.dunked .man .mouth-laugh { animation: laugh .22s ease-in-out 1.1s 8 alternate; }
+.dunk-svg.dunked .haha { animation: haha 2.4s ease-out 1.1s forwards; }
+@keyframes laugh { to { transform: scale(1.08, .72); } }
+@keyframes haha { 0% { opacity: 0; transform: translateY(6px) scale(.6); } 15% { opacity: 1; transform: translateY(0) scale(1.15); } 25%, 80% { opacity: 1; transform: scale(1) rotate(-4deg); } 100% { opacity: .9; transform: scale(1) rotate(-4deg); } }
+.dunk-svg.dunked .splash circle { animation: splash 1.1s cubic-bezier(.2, .7, .4, 1) .5s forwards; }
 .dunk-svg.cheer .man { animation: hop .45s ease-in-out 3; }
 .dunk-svg.cheer .arm-l { transform-box: view-box; transform-origin: 90px 78px; transform: rotate(120deg); }
 .dunk-svg.cheer .arm-r { transform-box: view-box; transform-origin: 90px 78px; transform: rotate(-120deg); }
@@ -316,7 +338,12 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.4; }
 @keyframes wobble-man { 30% { transform: translateY(2px); } 70% { transform: translateY(-1px); } }
 @keyframes hop { 50% { transform: translateY(-9px); } }
 @keyframes flash { 50% { opacity: .3; } }
-@keyframes splash { 0% { opacity: 1; transform: translate(0, 0); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+/* drops fly up and out, then fall back toward the water */
+@keyframes splash {
+  0% { opacity: 1; transform: translate(0, 0); }
+  55% { opacity: 1; transform: translate(var(--dx), var(--dy)); }
+  100% { opacity: 0; transform: translate(calc(var(--dx) * 1.25), calc(var(--dy) * .25)); }
+}
 .balls { display: flex; justify-content: center; gap: 7px; }
 .balls .b { width: 14px; height: 14px; border-radius: 50%; background: #F4C430; box-shadow: inset 0 0 0 1.5px #C99A00; }
 .balls .b.used { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line); }
@@ -340,7 +367,8 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.4; }
 .fixed { font-weight: 750; }
 .ctx-ch { color: var(--muted); }
 .dunk-msg { text-align: center; color: var(--muted); font-size: 14px; }
-.ok-text { color: var(--ok); font-size: 18px; } .bad-text { color: var(--blue); font-size: 18px; letter-spacing: .05em; }
+.ok-text { color: var(--ok); font-size: 18px; } .bad-text { color: var(--bad); font-size: 18px; }
+.splash-text { color: var(--blue); font-size: 19px; letter-spacing: .03em; }
 .kb { display: flex; flex-direction: column; gap: 6px; margin: 0 -10px; }
 .kb-row { display: flex; justify-content: center; gap: 4px; }
 .kb.done { display: none; }
