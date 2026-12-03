@@ -1,8 +1,8 @@
 // Offline support. Every request checks GitHub for a newer copy first ("no-cache"
 // skips the browser's 10-minute cache), so updates show up on the next open.
 // When there is no connection, the last saved copy is used instead.
-const CACHE = 'ff-v2';
-const ASSETS = ['./', 'index.html', 'styles.css', 'config.js', 'app.js', 'modes.js',
+const CACHE = 'ff-v3';
+const ASSETS = ['./', 'index.html', 'styles.css', 'config.js', 'avatars.js', 'app.js', 'modes.js',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

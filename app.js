@@ -391,17 +391,19 @@ let P = emptyProgress();
 const RATE_NAMES = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' };
 
 // xp = points per day {"2026-11-30": 120}; friends = {key: {on, t}}
-function emptyProgress() { return { v: 1, cards: {}, best: {}, days: [], xp: {}, friends: {} }; }
+// profile = { avatar: "cow-2", t }: the chosen profile picture (see avatars.js)
+function emptyProgress() { return { v: 1, cards: {}, best: {}, days: [], xp: {}, friends: {}, profile: {} }; }
 function normalizeProgress(p) {
   p = p && typeof p === 'object' ? p : {};
   const obj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
-  return { v: 1, cards: obj(p.cards), best: obj(p.best), days: Array.isArray(p.days) ? p.days : [], xp: obj(p.xp), friends: obj(p.friends) };
+  return { v: 1, cards: obj(p.cards), best: obj(p.best), days: Array.isArray(p.days) ? p.days : [], xp: obj(p.xp), friends: obj(p.friends), profile: obj(p.profile) };
 }
 function mergeProgress(a, b) {
   a = normalizeProgress(a); b = normalizeProgress(b);
   const out = { v: 1, cards: Object.assign({}, a.cards), best: Object.assign({}, a.best),
     days: [...new Set(a.days.concat(b.days))].sort().slice(-400),
-    xp: Object.assign({}, a.xp), friends: Object.assign({}, a.friends) };
+    xp: Object.assign({}, a.xp), friends: Object.assign({}, a.friends),
+    profile: (b.profile.t || 0) >= (a.profile.t || 0) && b.profile.t ? b.profile : a.profile };
   for (const id in b.cards) { const s = b.cards[id], o = out.cards[id]; if (!o || (s.t || 0) >= (o.t || 0)) out.cards[id] = s; }
   for (const k in b.best) {
     const v = b.best[k], o = out.best[k];
@@ -633,7 +635,7 @@ function goHome(keepScroll) {
   const st = streak();
 
   const syncEl = h('span', { id: 'sync' }); paintSync(syncEl);
-  const userBtn = h('button', { class: 'avatar', type: 'button', 'aria-label': 'Account', onclick: openMenu }, (Session.name[0] || '?').toUpperCase());
+  const userBtn = h('button', { class: 'avatar-btn', type: 'button', 'aria-label': 'Account', onclick: openMenu }, avatarEl(Session.name, P.profile.avatar));
 
   const modeEls = MODE_LIST.map(m => h('button', { type: 'button', class: 'mode', disabled: !p.length, onclick: () => MODES[m.id]() },
     h('span', { class: 'mode-ico' }, icon(m.icon)),
@@ -681,10 +683,53 @@ function openMenu() {
   sheet('Account', close => h('div', { class: 'stack' },
     h('p', null, 'Signed in as ', h('b', null, Session.name)),
     h('p', { class: 'muted small' }, DEMO ? 'Preview mode: progress is saved on this device.' : 'Your progress is saved to the family Google Sheet, so you can sign in on any iPhone.'),
+    btn('Choose profile picture', () => { close(); openAvatarPicker(); }, 'ghost'),
     btn('Refresh cards now', () => { close(); refreshCards(); }, 'ghost'),
     btn('Add this app to your Home Screen', () => { close(); showInstallHelp(); }, 'ghost'),
     btn('Sign out / switch person', () => { close(); signOut(); }, 'danger')));
 }
+/* ---------------- profile pictures (drawings are in avatars.js) ---------------- */
+// A profile picture, or the first letter of the name in a circle when none is chosen.
+function avatarEl(name, id, size) {
+  const svg = typeof avatarSvg === 'function' ? avatarSvg(id) : '';
+  return svg
+    ? h('span', { class: 'avatar pic' + (size ? ' ' + size : ''), title: avatarName(id), html: svg })
+    : h('span', { class: 'avatar' + (size ? ' ' + size : '') }, (name[0] || '?').toUpperCase());
+}
+function setAvatar(id) {
+  P.profile = { avatar: id, t: Date.now() };
+  saveProgress();
+  if (Family) { const me = Family.members.find(m => m.key === Session.key); if (me) me.avatar = id; }
+}
+const AVATAR_UNLOCK_PTS = 100; // points needed today before you can change your picture
+function openAvatarPicker() {
+  const today = +P.xp[todayStr()] || 0;
+  if (today < AVATAR_UNLOCK_PTS) {
+    const pct = Math.round(today / AVATAR_UNLOCK_PTS * 100);
+    sheet('Earn a new picture', close => h('div', { class: 'stack' },
+      h('div', { class: 'center' }, avatarEl(Session.name, P.profile.avatar, 'lg')),
+      h('p', null, `Earn ${AVATAR_UNLOCK_PTS} points today, and then you can change your profile picture.`),
+      h('div', { class: 'goal-bar' }, h('span', { style: { width: pct + '%' } })),
+      h('p', { class: 'muted small' }, `You have ${today} today. ${AVATAR_UNLOCK_PTS - today} more to go!`),
+      btn('Go study', () => close())));
+    return;
+  }
+  const current = P.profile.avatar || '';
+  sheet('Choose your picture', close => {
+    const choose = id => { setAvatar(id); close(); toast(id ? 'Profile picture updated' : 'Using your initial'); if (currentView === 'family') goFamily(true); else if (currentView === 'home') goHome(true); };
+    return h('div', { class: 'av-picker' },
+      h('p', { class: 'muted small' }, 'Pick a picture. Your family sees it on the leaderboard.'),
+      h('button', { type: 'button', class: 'av-none' + (current ? '' : ' on'), onclick: () => choose('') },
+        avatarEl(Session.name, '', 'sm'), ' Use my initial'),
+      AV_SUBJECTS.map(sub => h('div', { class: 'av-row' },
+        h('div', { class: 'av-label' }, sub.name),
+        h('div', { class: 'av-opts' }, AV_PALETTES.map((pal, i) => {
+          const id = `${sub.id}-${i}`;
+          return h('button', { type: 'button', class: 'av-opt' + (id === current ? ' on' : ''), 'aria-label': `${sub.name}, ${pal.name}`, onclick: () => choose(id), html: avatarSvg(id) });
+        })))));
+  });
+}
+
 function showInstallHelp() {
   sheet('Add to Home Screen', () => h('ol', { class: 'steps' },
     h('li', null, 'Open this page in ', h('b', null, 'Safari'), '.'),
@@ -701,14 +746,14 @@ function studiedToday(m) { return m.todayXp > 0 || m.days.includes(todayStr()); 
 function myStats() {
   const t = todayStr();
   const friends = {}; for (const k in P.friends) if (P.friends[k] && P.friends[k].on) friends[k] = true;
-  return { days: P.days.slice(-120), todayXp: +P.xp[t] || 0, weekXp: xpBetween(P.xp, weekStartStr(), t), friends };
+  return { days: P.days.slice(-120), todayXp: +P.xp[t] || 0, weekXp: xpBetween(P.xp, weekStartStr(), t), friends, avatar: P.profile.avatar || '' };
 }
 function demoFamily() {
   const users = demoUsers(), t = todayStr(), w = weekStartStr();
   const members = Object.keys(users).map(k => {
     const p = normalizeProgress(users[k].progress), friends = {};
     for (const f in p.friends) if (p.friends[f] && p.friends[f].on) friends[f] = true;
-    return { key: k, name: users[k].name, days: p.days.slice(-120), todayXp: +p.xp[t] || 0, weekXp: xpBetween(p.xp, w, t), friends };
+    return { key: k, name: users[k].name, days: p.days.slice(-120), todayXp: +p.xp[t] || 0, weekXp: xpBetween(p.xp, w, t), friends, avatar: p.profile.avatar || '' };
   });
   const msgs = LS.get('ff.demoMsgs', []);
   const inbox = msgs.map((m, id) => Object.assign({ id }, m)).filter(m => m.to === Session.key && !m.seen)
@@ -820,7 +865,8 @@ function goFamily(keep) {
       !did ? (() => { const b = h('button', { class: 'chip-btn nudge', type: 'button', disabled: alreadySent(m.key, 'nudge') }, icon('bell'), alreadySent(m.key, 'nudge') ? ' Nudged' : ' Nudge'); b.onclick = () => doSend(m, 'nudge', b); return b; })() : null);
     return h('div', { class: 'lb-row' + (me ? ' me' : '') },
       h('span', { class: 'lb-rank' + (i < 3 && m.weekXp > 0 ? ' r' + (i + 1) : '') }, String(i + 1)),
-      h('span', { class: 'avatar sm' }, (m.name[0] || '?').toUpperCase()),
+      me ? h('button', { class: 'avatar-btn', type: 'button', 'aria-label': 'Choose your profile picture', onclick: openAvatarPicker }, avatarEl(m.name, m.avatar, 'sm'))
+        : avatarEl(m.name, m.avatar, 'sm'),
       h('div', { class: 'lb-main' },
         h('div', { class: 'lb-name' }, m.name, me ? h('span', { class: 'muted' }, ' (you)') : null),
         h('div', { class: 'lb-meta' }, h('span', { class: 'flame' + (str ? '' : ' off') }, icon('flame'), ` ${str}`), did ? ' · studied today' : ' · not yet today'),
@@ -831,7 +877,7 @@ function goFamily(keep) {
   const friendRows = others.length ? others.map(m => {
     const on = isFriend(m.key);
     if (!on) return h('div', { class: 'fr-row' },
-      h('span', { class: 'avatar sm' }, (m.name[0] || '?').toUpperCase()),
+      avatarEl(m.name, m.avatar, 'sm'),
       h('div', { class: 'grow' }, h('b', null, m.name), h('div', { class: 'muted small' }, 'Study on the same days to build a streak together.')),
       btn('Add', () => { setFriend(m.key, true); goFamily(true); }, 'primary small-btn'));
     const n = sharedStreak(P.days, m.days), meDid = P.days.includes(today), themDid = studiedToday(m);
