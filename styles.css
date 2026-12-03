@@ -209,6 +209,7 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.4; }
 .feedback:empty { display: none; }
 .fb { font-weight: 750; font-size: 18px; padding: 10px 14px; border-radius: 12px; }
 .fb.ok { color: var(--ok); background: var(--ok-soft); } .fb.bad { color: var(--bad); background: var(--bad-soft); }
+.fb-pts { float: right; font-size: 14px; font-weight: 750; color: #B8761B; background: var(--warn-soft); border-radius: 999px; padding: 2px 10px; margin-top: 1px; }
 .fb-label { font-size: 13px; color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: .03em; display: block; }
 .write-form { display: flex; flex-direction: column; gap: 10px; }
 .rate-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }

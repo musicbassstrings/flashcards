@@ -414,7 +414,15 @@ function mergeProgress(a, b) {
 }
 function trimXp(xp) { const ks = Object.keys(xp).sort(); ks.slice(0, Math.max(0, ks.length - 70)).forEach(k => { delete xp[k]; }); }
 
-/* Points: 10 for a correct answer, 2 for a try. */
+/* Points. Typing earns the most, tapping less; repeats always earn full points. */
+const PTS = {
+  typedWord: 15,  // each correct word typed (Write, Test written, Learn typing) and each Dunk Tank word solved
+  letterWord: 5,  // each word in Memorize's "type first letters"
+  tapRight: 5,    // right answer by tapping (Flashcards, multiple choice, Hungry Fish, Review ratings)
+  tryAgain: 1,    // any miss
+  match: 15,      // a cleared Match board
+  listen: 2,      // each card heard in Listen
+};
 function addXP(n) { const d = todayStr(); P.xp[d] = (+P.xp[d] || 0) + n; trimXp(P.xp); }
 function weekStartStr() { const d = new Date(); d.setDate(d.getDate() - d.getDay()); return todayStr(d); } // Sunday
 function xpBetween(xp, from, to) { let s = 0; for (const d in xp) if (d >= from && d <= to) s += +xp[d] || 0; return s; }
@@ -446,16 +454,17 @@ function nextState(prev, rating, now) {
   s.t = now;
   return s;
 }
-function rate(id, rating) { P.cards[id] = nextState(P.cards[id], rating, Date.now()); addXP(rating === 1 ? 2 : 10); touchDay(); saveProgress(); }
+function rate(id, rating) { P.cards[id] = nextState(P.cards[id], rating, Date.now()); addXP(rating === 1 ? PTS.tryAgain : PTS.tapRight); touchDay(); saveProgress(); }
 
 // Results from games and quizzes: a miss always brings the card back soon;
 // a correct answer only moves the schedule forward if the card was due.
-function recordResult(id, ok) {
+// pts: points earned; leave it out for tap answers (PTS.tapRight or PTS.tryAgain).
+function recordResult(id, ok, pts) {
   const now = Date.now(), s = P.cards[id];
   if (!ok) P.cards[id] = nextState(s, 1, now);
   else if (!s || !s.d || s.d <= now) P.cards[id] = nextState(s, 3, now);
   else P.cards[id] = Object.assign({}, s, { k: (s.k || 0) + 1, t: now });
-  addXP(ok ? 10 : 2);
+  addXP(pts != null ? pts : ok ? PTS.tapRight : PTS.tryAgain);
   touchDay(); saveProgress();
 }
 function restoreState(id, prev) {
@@ -840,7 +849,7 @@ function goFamily(keep) {
     h('div', { class: 'lb' }, board),
     h('div', { class: 'section-head' }, h('h3', null, 'Friend streaks')),
     h('div', { class: 'fr-list' }, friendRows),
-    h('p', { class: 'muted small center' }, 'Points: 10 for each right answer, 2 for each try. High-fives and nudges show up the next time someone opens the app.')]);
+    h('p', { class: 'muted small center' }, 'Points: 15 for each word you type correctly (and each Dunk Tank word), 5 per word in Memorize typing, 5 for each tapped right answer, 15 for a Match board, 1 for each try. High-fives and nudges show up the next time someone opens the app.')]);
 }
 
 /* ---------------- browse ---------------- */

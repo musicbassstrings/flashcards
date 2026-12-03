@@ -33,11 +33,10 @@ function isCorrect(given, answer) {
     return a.length <= 4 ? false : a.length <= 12 ? sim >= 0.8 : sim >= 0.9;
   });
 }
-// Marks which words of the correct answer were missing from what was typed.
-function renderAnswer(given, answer, ok) {
+// Lines up the typed words with the real answer; hit[i] is true for each answer word typed correctly.
+function wordHits(given, answer) {
   const words = String(answer).split(/\s+/).filter(Boolean);
-  if (ok || !norm(given) || words.length < 4) return h('div', { class: 'answer-text t-' + textSize(answer) }, answer);
-  const A = words.map(norm), G = norm(given).split(' ');
+  const A = words.map(norm), G = norm(given).split(' ').filter(Boolean);
   const dp = Array.from({ length: A.length + 1 }, () => new Array(G.length + 1).fill(0));
   for (let i = A.length - 1; i >= 0; i--) for (let j = G.length - 1; j >= 0; j--)
     dp[i][j] = A[i] && A[i] === G[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
@@ -45,6 +44,22 @@ function renderAnswer(given, answer, ok) {
   for (let i = 0, j = 0; i < A.length && j < G.length;) {
     if (A[i] && A[i] === G[j]) { hit[i] = true; i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++;
   }
+  return { words, A, hit };
+}
+const answerWordCount = answer => String(answer).split(/\s+/).filter(w => norm(w)).length;
+// 15 per correct word. A fully correct answer (typos forgiven) counts every word; no correct words is a 1-point try.
+function typedPoints(given, answer, ok) {
+  if (ok) return answerWordCount(answer) * PTS.typedWord;
+  const { A, hit } = wordHits(given, answer);
+  const n = hit.filter((x, i) => x && A[i]).length;
+  return n ? n * PTS.typedWord : PTS.tryAgain;
+}
+const ptsLabel = n => `+${n} point${n === 1 ? '' : 's'}`;
+
+// Marks which words of the correct answer were missing from what was typed.
+function renderAnswer(given, answer, ok) {
+  if (ok || !norm(given) || String(answer).split(/\s+/).filter(Boolean).length < 4) return h('div', { class: 'answer-text t-' + textSize(answer) }, answer);
+  const { words, A, hit } = wordHits(given, answer);
   return h('div', { class: 'answer-text diff t-' + textSize(answer) },
     words.map((w, i) => [h('span', { class: hit[i] || !A[i] ? '' : 'missed' }, w), ' ']));
 }
@@ -135,15 +150,17 @@ function askWritten(card, done) {
     if (graded) return;
     graded = true; input.disabled = true; buttons.remove();
     const ok = isCorrect(val, back);
+    const pts = typedPoints(val, back, ok), full = typedPoints(val, back, true);
     res.replaceChildren(...clean([
-      h('div', { class: 'fb ' + (ok ? 'ok' : 'bad') }, ok ? 'Correct!' : val.trim() ? 'Not quite' : "Here's the answer"),
+      h('div', { class: 'fb ' + (ok ? 'ok' : 'bad') }, ok ? 'Correct!' : val.trim() ? 'Not quite' : "Here's the answer",
+        h('span', { class: 'fb-pts' }, ptsLabel(pts))),
       h('div', { class: 'fb-label' }, ok ? 'Answer' : 'Correct answer' + (val.trim() && back.split(/\s+/).length >= 4 ? ' (missed words underlined)' : '')),
       renderAnswer(val, back, ok),
       h('div', { class: 'row-btns' },
-        !ok && val.trim() ? h('button', { class: 'btn ghost', type: 'button', onclick: () => finish(true) }, 'I was right') : null,
-        btn('Continue', () => finish(ok))),
+        !ok && val.trim() ? h('button', { class: 'btn ghost', type: 'button', onclick: () => finish(true, full) }, 'I was right') : null,
+        btn('Continue', () => finish(ok, pts))),
     ]));
-    if (ok) setTimeout(() => finish(true), 1100);
+    if (ok) setTimeout(() => finish(true, pts), 1100);
   }
   const form = h('form', { class: 'write-form', onsubmit: e => { e.preventDefault(); grade(input.value); } }, input, buttons);
   setTimeout(() => input.focus(), 60);
@@ -348,7 +365,7 @@ MODES.learn = function () {
       prog();
       if (qi >= batch.length) return roundSummary(batch, results);
       const it = batch[qi];
-      const handler = ok => { recordResult(it.c.id, ok); if (ok) it.stage++; results.push({ it, ok }); qi++; ask(); };
+      const handler = (ok, pts) => { recordResult(it.c.id, ok, pts); if (ok) it.stage++; results.push({ it, ok }); qi++; ask(); };
       const long = sides(it.c).back.length > 80;
       s.set(it.stage === 0 ? askMC(it.c, handler) : long ? askSelf(it.c, handler) : askWritten(it.c, handler));
     };
@@ -387,7 +404,7 @@ MODES.write = function () {
       if (i >= cards.length) return summary();
       s.count(`${i + 1} / ${cards.length}`);
       const c = cards[i];
-      s.set(askWritten(c, ok => { recordResult(c.id, ok); if (ok) right++; else missed.push(c); i++; next(); }));
+      s.set(askWritten(c, (ok, pts) => { recordResult(c.id, ok, pts); if (ok) right++; else missed.push(c); i++; next(); }));
     };
     const summary = () => {
       s.count('');
@@ -469,14 +486,16 @@ function runTest(s, cards, types) {
   function grade() {
     const blank = qs.filter(q => q.t === 'wr' ? !q.input.value.trim() : q.answer === null).length;
     if (blank && !confirm(`${plural(blank, 'question')} not answered. Submit anyway?`)) return;
-    let right = 0; const missed = [];
+    let right = 0, earned = 0; const missed = [];
     qs.forEach(q => {
       q.locked = true;
-      let ok;
+      let ok, pts;
       if (q.t === 'mc') ok = q.answer !== null && q.answer === q.back;
       else if (q.t === 'tf') ok = q.answer === q.truth;
-      else { ok = isCorrect(q.input.value, q.back); q.input.disabled = true; }
-      recordResult(q.c.id, ok);
+      else { ok = isCorrect(q.input.value, q.back); q.input.disabled = true; pts = typedPoints(q.input.value, q.back, ok); }
+      if (pts == null) pts = ok ? PTS.tapRight : PTS.tryAgain;
+      earned += pts;
+      recordResult(q.c.id, ok, pts);
       if (ok) right++; else missed.push(q.c);
       q.sec.classList.add(ok ? 'right' : 'wrong');
       if (q.btns) q.btns.forEach(b => {
@@ -489,7 +508,7 @@ function runTest(s, cards, types) {
     });
     const pct = Math.round(right / qs.length * 100);
     banner.classList.remove('hidden');
-    banner.replaceChildren(h('div', { class: 'result-big' }, pct + '%'), h('div', null, `${right} of ${qs.length} correct`),
+    banner.replaceChildren(h('div', { class: 'result-big' }, pct + '%'), h('div', null, `${right} of ${qs.length} correct · ${ptsLabel(earned)}`),
       h('p', { class: 'muted' }, pct >= 90 ? 'Excellent work!' : pct >= 70 ? 'Nice job. Keep it up.' : 'Keep practicing. You will get there.'));
     submit.remove();
     after.replaceChildren(...clean([
@@ -555,7 +574,7 @@ MODES.match = function () {
       finished = true; cancelAnimationFrame(raf);
       const prev = P.best[key], record = !prev || ms < prev;
       if (record) P.best[key] = Math.round(ms);
-      addXP(30); touchDay(); saveProgress(); // a cleared board is worth 30 points
+      addXP(PTS.match); touchDay(); saveProgress();
       setTimeout(() => {
         s.count(fmt(ms));
         s.set(resultPanel({
@@ -714,11 +733,13 @@ MODES.dunk = function () {
     function win() {
       over = true; guessFn = null; run++;
       if (run > best) { P.best['max:dunk'] = run; }
-      recordResult(c.id, true);
+      const words = Math.max(1, pz.text.slice(pz.start, pz.end).split(/\s+/).filter(w => /[a-z]/i.test(w)).length);
+      const pts = words * PTS.typedWord; // 15 per word solved
+      recordResult(c.id, true, pts);
       showArt();
       svg.classList.add('cheer');
       s.count(`${run} in a row`);
-      msg.replaceChildren(h('b', { class: 'ok-text' }, 'Safe and dry!'), ` ${run > 1 ? `That's ${run} in a row.` : ''}${run > best && best ? ' New record!' : ''}`);
+      msg.replaceChildren(h('b', { class: 'ok-text' }, 'Safe and dry!'), ` ${ptsLabel(pts)}. ${run > 1 ? `That's ${run} in a row.` : ''}${run > best && best ? ' New record!' : ''}`);
       actions.replaceChildren(btn('Next card', game, 'primary big'));
       kb.classList.add('done');
     }
@@ -818,7 +839,7 @@ MODES.memorize = function () {
       const el = h('span', { class: 'mw masked' }, t.lead, h('span', { class: 'mw-hide' }, t.first), h('span', { class: 'mw-hide' }, t.rest));
       words.push({ t, el }); return el;
     }));
-    let pos = 0, tries = 0, clean1 = 0, slips = 0, finished = false;
+    let pos = 0, tries = 0, clean1 = 0, typed = 0, slips = 0, finished = false;
     const stat = h('p', { class: 'muted center small' }, `0 / ${words.length} words`);
     const input = h('input', { class: 'input type-input', type: 'text', placeholder: 'Type the first letter of each word', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'First letters' });
     const after = h('div', { class: 'stack' });
@@ -827,7 +848,7 @@ MODES.memorize = function () {
     function handle(ch) {
       if (finished || !/[a-z0-9]/.test(ch)) return;
       const w = words[pos];
-      if (ch === w.t.key) { reveal(w, tries ? 'late' : 'good'); if (!tries) clean1++; tries = 0; pos++; }
+      if (ch === w.t.key) { reveal(w, tries ? 'late' : 'good'); if (!tries) clean1++; typed++; tries = 0; pos++; }
       else {
         slips++; tries++;
         w.el.classList.remove('err'); void w.el.offsetWidth; w.el.classList.add('err');
@@ -839,9 +860,10 @@ MODES.memorize = function () {
     function complete() {
       finished = true; input.disabled = true; hintBtn.remove();
       const acc = words.length ? Math.round(clean1 / words.length * 100) : 100;
-      recordResult(c.id, acc >= 90);
+      const pts = typed ? typed * PTS.letterWord : PTS.tryAgain; // 5 per word typed (not words shown by hints)
+      recordResult(c.id, acc >= 90, pts);
       after.replaceChildren(...clean([
-        h('div', { class: 'fb ' + (acc >= 90 ? 'ok' : 'bad') }, `${acc}% on the first try. ` + (acc === 100 ? 'Perfect!' : acc >= 90 ? 'Great job!' : 'Keep practicing.')),
+        h('div', { class: 'fb ' + (acc >= 90 ? 'ok' : 'bad') }, `${acc}% on the first try. ` + (acc === 100 ? 'Perfect!' : acc >= 90 ? 'Great job!' : 'Keep practicing.'), h('span', { class: 'fb-pts' }, ptsLabel(pts))),
         btn('Try again', () => typeIt(c)),
         i < base.length - 1 ? btn('Next card', () => { i++; typeIt(base[i]); }, 'ghost') : null,
         btn('Back to Memorize', view, 'ghost')]));
@@ -1077,7 +1099,7 @@ MODES.listen = function () {
         }
         showCard(true);
         await say(sd.back); if (my !== token) return;
-        if (r === 0) { addXP(2); touchDay(); saveProgress(); } // 2 points per card heard
+        if (r === 0) { addXP(PTS.listen); touchDay(); saveProgress(); }
         await wait(1500); if (my !== token) return;
       }
       if (i >= list.length - 1) { stop(); toast('Finished the list'); return; }
