@@ -591,7 +591,7 @@ const MODE_LIST = [
   { id: 'write', name: 'Write', desc: 'Type the answer', icon: 'pencil' },
   { id: 'test', name: 'Test', desc: 'Scored practice test', icon: 'clipboard' },
   { id: 'match', name: 'Match', desc: 'Race the clock', icon: 'grid' },
-  { id: 'dunk', name: 'Dunk Tank', desc: 'Guess letters, stay dry', icon: 'drop' },
+  { id: 'dunk', name: 'Dunk Tank', desc: 'Guess letters, dunk the guy', icon: 'drop' },
   { id: 'chomp', name: 'Hungry Fish', desc: 'Fill the blank, feed the fish', icon: 'fish' },
   { id: 'memorize', name: 'Memorize', desc: 'Verses and catechism', icon: 'book' },
   { id: 'listen', name: 'Listen', desc: 'Hear questions and answers', icon: 'headphones' },
