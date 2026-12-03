@@ -407,9 +407,36 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.4; }
   position: relative; height: 66px; border-radius: 18px; overflow: hidden;
   background: linear-gradient(180deg, #CFEAF8 0%, #9FD3EF 100%); box-shadow: inset 0 -6px 0 rgba(255,255,255,.35);
 }
-.dot { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #F6C343; box-shadow: 0 0 0 2px rgba(255,255,255,.6); transition: transform .25s, opacity .25s; }
-.dot.eaten { transform: scale(0); opacity: 0; }
-.fish { position: absolute; top: 50%; width: 54px; height: 34px; margin-top: -17px; left: 4px; transition: left .4s cubic-bezier(.4, .1, .3, 1); }
+.chomp-track .dot {
+  position: absolute; top: 50%; width: var(--dot, 12px); height: var(--dot, 12px); margin: calc(var(--dot, 12px) / -2) 0 0 calc(var(--dot, 12px) / -2);
+  border-radius: 50%; background: #F6C343; box-shadow: 0 0 0 2px rgba(255,255,255,.6); transition: transform .25s, opacity .25s;
+}
+.chomp-track .dot.eaten { transform: scale(0); opacity: 0; }
+.fish { position: absolute; top: 50%; width: 54px; height: 34px; margin-top: -17px; left: 4px; transition: left .4s cubic-bezier(.4, .1, .3, 1), width .5s, height .5s; }
+.chomp-track { transition: height .5s; }
+/* The fish by level: tier 1 is small, pale and droopy; each tier adds color and menace. */
+.fish .f-stripes, .fish .f-spikes, .fish .f-brow, .fish .f-teeth { display: none; }
+.f-stripes { fill: none; stroke: rgba(120, 40, 0, .32); stroke-width: 2.5; stroke-linecap: round; }
+.f-spikes { fill: none; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+.f-brow { stroke: #1d1d1d; stroke-width: 2.2; stroke-linecap: round; }
+.f-teeth { fill: #fff; stroke: #888; stroke-width: .4; }
+.f-eye-w { fill: #fff; } .f-eye-p { fill: #1d1d1d; transform-box: fill-box; transform-origin: center; }
+.fish.tier-1 .fish-body { fill: #F9D6B4; } .fish.tier-1 .fish-tail { fill: #F2BE90; }
+.fish.tier-1 .fish-fin, .fish.tier-1 .fish-fin2 { stroke: #F2BE90; }
+.fish.tier-1 .fish-fin { transform-box: fill-box; transform-origin: left bottom; transform: rotate(16deg) translateY(2px); }
+.fish.tier-1 .f-eye-p { transform: scale(.65) translateY(1px); }
+.fish.tier-1 .fish-svg { opacity: .9; }
+.fish.tier-2 .fish-body { fill: #F7B06C; } .fish.tier-2 .fish-tail { fill: #EC9545; }
+.fish.tier-3 .fish-body { fill: #F28C28; } .fish.tier-3 .fish-tail { fill: #E06A12; }
+.fish.tier-4 .fish-body { fill: #EC6F1E; } .fish.tier-4 .fish-tail, .fish.tier-4 .fish-fin2 { fill: #C9500F; stroke: #C9500F; }
+.fish.tier-5 .fish-body { fill: #DE531A; } .fish.tier-5 .fish-tail { fill: #B23A0C; } .fish.tier-5 .fish-fin2 { stroke: #B23A0C; }
+.fish.tier-6 .fish-body { fill: #C73A14; } .fish.tier-6 .fish-tail { fill: #8F2A0A; } .fish.tier-6 .fish-fin2 { stroke: #8F2A0A; }
+.fish.tier-2 .f-stripes, .fish.tier-3 .f-stripes, .fish.tier-4 .f-stripes, .fish.tier-5 .f-stripes, .fish.tier-6 .f-stripes { display: inline; }
+.fish.tier-3 .f-teeth, .fish.tier-4 .f-teeth, .fish.tier-5 .f-teeth, .fish.tier-6 .f-teeth { display: inline; }
+.fish.tier-4 .f-spikes, .fish.tier-5 .f-spikes, .fish.tier-6 .f-spikes { display: inline; stroke: #B8430F; }
+.fish.tier-4 .fish-fin, .fish.tier-5 .fish-fin, .fish.tier-6 .fish-fin { display: none; }
+.fish.tier-5 .f-brow, .fish.tier-6 .f-brow { display: inline; }
+.fish.tier-6 .f-spikes { stroke: #7A1F06; } .fish.tier-6 .f-stripes { stroke: rgba(60, 10, 0, .45); }
 .fish-svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .fish-body { fill: #F28C28; } .fish-tail { fill: #E06A12; }
 .fish-fin, .fish-fin2 { fill: none; stroke: #E06A12; stroke-width: 3; stroke-linecap: round; }
@@ -421,7 +448,11 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.4; }
 .chomp-area { display: flex; flex-direction: column; gap: 10px; }
 .chomp-sentence { background: var(--card); border-radius: 16px; padding: 12px 14px; box-shadow: var(--shadow); font-size: 17px; line-height: 1.5; white-space: pre-wrap; }
 .chomp-sentence.whole { text-align: center; }
-.blank { display: inline-block; min-width: 4.5em; border-bottom: 3px solid var(--primary); text-align: center; font-weight: 750; padding: 0 4px; line-height: 1.3; }
+.blank { display: inline-block; min-width: 4.5em; border-bottom: 3px solid var(--line); text-align: center; font-weight: 750; padding: 0 4px; line-height: 1.3; border-radius: 4px 4px 0 0; }
+.blank.active { border-color: var(--primary); background: var(--primary-soft); }
+.chomp-step { margin: -4px 0; }
+.level-up { display: block; margin-top: 6px; font-weight: 800; color: #B8761B; }
+.man .belly { fill: #D9534F; }
 .blank.ok { color: var(--ok); border-color: var(--ok); } .blank.bad { color: var(--bad); border-color: var(--bad); }
 .chomp-sentence.whole .blank { min-width: 60%; }
 .chomp-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

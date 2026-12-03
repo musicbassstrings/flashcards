@@ -591,7 +591,10 @@ MODES.match = function () {
 };
 
 /* ---------------- Dunk Tank (letter guessing game) ---------------- */
-const DUNK_MAX = 6;
+// Levels: every 3 dunks moves up a level. Level N hides N words, allows 4 + 2(N-1) misses,
+// and the man gets fatter. Levels reset each new day.
+const DUNKS_PER_LEVEL = 3;
+const dunkMisses = level => 4 + 2 * (level - 1);
 const STOP = new Set(['which', 'their', 'there', 'these', 'those', 'about', 'would', 'could', 'should', 'shall', 'unto', 'where', 'while', 'being', 'thine', 'other']);
 const DUNK_SVG = `
 <svg viewBox="0 0 240 200" class="dunk-svg" role="img" aria-label="A man sitting over a dunk tank">
@@ -610,6 +613,7 @@ const DUNK_SVG = `
     <path d="M90 98 L108 100 L110 124" class="leg"/>
     <path d="M88 98 L100 104 L98 126" class="leg"/>
     <path d="M90 72 L90 98" class="torso"/>
+    <ellipse cx="91" cy="89" rx="0" ry="0" class="belly"/>
     <path d="M90 78 L76 94" class="arm arm-l"/>
     <path d="M90 78 L104 94" class="arm arm-r"/>
     <circle cx="90" cy="59" r="12" class="skin"/>
@@ -619,8 +623,10 @@ const DUNK_SVG = `
     <path d="M83.5 57.5 Q86 54.5 88.5 57.5" class="eye-laugh"/>
     <path d="M91.5 57.5 Q94 54.5 96.5 57.5" class="eye-laugh"/>
     <path d="M84 61.5 Q90 72 96 61.5 Z" class="mouth-laugh"/>
-    <path d="M76 49 H104" class="hat-brim"/>
-    <rect x="81" y="40" width="18" height="9" rx="1.5" class="hat"/>
+    <g class="hat-g">
+      <path d="M76 49 H104" class="hat-brim"/>
+      <rect x="81" y="40" width="18" height="9" rx="1.5" class="hat"/>
+    </g>
   </g>
   <g class="seat"><rect x="58" y="98" width="110" height="7" rx="2"/></g>
   <rect x="24" y="126" width="140" height="64" rx="4" class="water-front"/>
@@ -646,45 +652,63 @@ const DUNK_SVG = `
   </g>
 </svg>`;
 
-function pickPuzzle(card) {
+// Short answers are guessed whole. Long ones hide up to n words, spread apart.
+function pickPuzzle(card, n) {
   const { front, back } = sides(card);
-  const letters = (back.match(/[a-z]/gi) || []).length;
-  if (letters <= 24) return { clue: front, text: back, start: 0, end: back.length, whole: true };
+  const all = { clue: front, text: back, ranges: [{ s: 0, e: back.length }], whole: true };
+  if ((back.match(/[a-z]/gi) || []).length <= 24) return all;
   const re = /[A-Za-z][A-Za-z']*[A-Za-z]/g, words = [];
   let m;
   while ((m = re.exec(back))) {
     const w = m[0].replace(/'/g, '');
     if (w.length >= 5 && !STOP.has(w.toLowerCase())) words.push({ s: m.index, e: m.index + m[0].length, len: w.length });
   }
-  if (!words.length) return { clue: front, text: back, start: 0, end: back.length, whole: true };
-  const longer = words.filter(w => w.len >= 6);
-  const w = pick(longer.length ? longer : words);
-  return { clue: front, text: back, start: w.s, end: w.e, whole: false };
+  if (!words.length) return all;
+  const ordered = shuffle(words.filter(w => w.len >= 6)).concat(shuffle(words.filter(w => w.len < 6)));
+  const chosen = [];
+  for (const w of ordered) { if (chosen.length >= n) break; if (!chosen.some(x => Math.abs(x.s - w.s) < 14)) chosen.push(w); }
+  for (const w of ordered) { if (chosen.length >= n) break; if (!chosen.includes(w)) chosen.push(w); }
+  return { clue: front, text: back, ranges: chosen.sort((a, b) => a.s - b.s).map(w => ({ s: w.s, e: w.e })), whole: false };
+}
+// The man gets fatter each level: thicker body, a round belly, a fuller face.
+function fattenMan(svg, level) {
+  const L = Math.min(level, 6) - 1, q = sel => svg.querySelector(sel);
+  q('.torso').style.strokeWidth = 12 + 6 * L;
+  const belly = q('.belly'), r = L ? 8 + 5 * L : 0;
+  belly.setAttribute('rx', r); belly.setAttribute('ry', Math.round(r * 0.85));
+  svg.querySelectorAll('.leg').forEach(el => { el.style.strokeWidth = 6 + 1.5 * L; });
+  svg.querySelectorAll('.arm').forEach(el => { el.style.strokeWidth = 5 + L; });
+  const head = 12 + 0.9 * L;
+  q('.skin').setAttribute('r', head);
+  q('.hat-g').setAttribute('transform', `translate(0 ${-(head - 12)})`);
 }
 
 MODES.dunk = function () {
   const base = needCards(1, 'Dunk Tank'); if (!base) return;
   const s = screen({ title: 'Dunk Tank', noProgress: true, cls: 'compact' });
   let order = prioritize(base), idx = 0, run = 0, guessFn = null;
+  let { level, count: dunks } = dailyLevel('dunk');
   const onKey = e => { if (guessFn && /^[a-z]$/i.test(e.key) && !e.metaKey && !e.ctrlKey) guessFn(e.key.toLowerCase()); };
   document.addEventListener('keydown', onKey);
   onCleanup(() => document.removeEventListener('keydown', onKey));
+  const levelLabel = () => `Level ${level} · ${dunks}/${DUNKS_PER_LEVEL} dunks`;
 
   function game() {
     if (idx >= order.length) { order = prioritize(base); idx = 0; }
-    const c = order[idx++], pz = pickPuzzle(c);
-    const inRange = i => i >= pz.start && i < pz.end;
+    const c = order[idx++], pz = pickPuzzle(c, level), maxMiss = dunkMisses(level);
+    const inRange = i => pz.ranges.some(r => i >= r.s && i < r.e);
     const need = new Set();
-    for (let i = pz.start; i < pz.end; i++) if (/[a-z]/i.test(pz.text[i])) need.add(pz.text[i].toLowerCase());
+    pz.ranges.forEach(r => { for (let i = r.s; i < r.e; i++) if (/[a-z]/i.test(pz.text[i])) need.add(pz.text[i].toLowerCase()); });
     const used = new Set(), keys = {};
     let misses = 0, over = false;
     const best = P.best['max:dunk'] || 0;
-    s.count(run ? `${run} in a row` : '');
+    s.count(levelLabel());
 
     const art = h('div', { class: 'dunk-art', html: DUNK_SVG });
     const svg = art.firstElementChild;
+    fattenMan(svg, level);
     const balls = h('div', { class: 'balls', 'aria-label': 'Balls thrown' });
-    const paintBalls = () => balls.replaceChildren(...Array.from({ length: DUNK_MAX }, (_, i) => h('span', { class: 'b' + (i < misses ? ' used' : '') })));
+    const paintBalls = () => balls.replaceChildren(...Array.from({ length: maxMiss }, (_, i) => h('span', { class: 'b' + (i < misses ? ' used' : '') })));
     const puzzle = h('div', { class: 'puzzle' + (pz.whole ? '' : ' ctx') + (pz.text.length > 300 ? ' long' : '') });
     function paintPuzzle() {
       const parts = []; let i = 0;
@@ -703,7 +727,8 @@ MODES.dunk = function () {
       }
       puzzle.replaceChildren(...parts);
     }
-    const msg = h('p', { class: 'dunk-msg' }, `Guess the ${pz.whole ? 'answer' : 'missing word'} one letter at a time. Each right letter hits the target. Finish it to dunk him! ${DUNK_MAX} misses and he stays dry.`);
+    const what = pz.whole ? 'the answer' : pz.ranges.length > 1 ? `the ${pz.ranges.length} missing words` : 'the missing word';
+    const msg = h('p', { class: 'dunk-msg' }, `Guess ${what} one letter at a time. Each right letter hits the target. Finish to dunk him! ${maxMiss} misses and he stays dry.`);
     const kb = h('div', { class: 'kb' }, ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map(row =>
       h('div', { class: 'kb-row' }, row.split('').map(l => {
         const b = h('button', { type: 'button', class: 'key', 'aria-label': 'Letter ' + l.toUpperCase() }, l.toUpperCase());
@@ -722,7 +747,7 @@ MODES.dunk = function () {
       } else {
         b.classList.add('miss'); misses++; paintBalls();
         throwBall('miss', () => replay(svg, 'taunt'));
-        if (misses >= DUNK_MAX) setTimeout(() => lose(false), 700);
+        if (misses >= maxMiss) setTimeout(() => lose(false), 700);
       }
     }
     const replay = (el, cls) => { el.classList.remove(cls); void el.getBoundingClientRect(); el.classList.add(cls); };
@@ -761,13 +786,18 @@ MODES.dunk = function () {
     function win() {
       over = true; guessFn = null; run++;
       if (run > best) { P.best['max:dunk'] = run; }
-      const words = Math.max(1, pz.text.slice(pz.start, pz.end).split(/\s+/).filter(w => /[a-z]/i.test(w)).length);
-      const pts = words * PTS.typedWord; // 15 per word solved
+      const words = Math.max(1, pz.ranges.reduce((n, r) => n + pz.text.slice(r.s, r.e).split(/\s+/).filter(w => /[a-z]/i.test(w)).length, 0));
+      const pts = words * PTS.typedWord; // 15 per word solved, so more blanks pay more
       recordResult(c.id, true, pts);
       showArt();
       throwBall('final', () => { svg.classList.add('dunked'); replay(art, 'shake'); });
-      s.count(`${run} in a row`);
-      msg.replaceChildren(h('b', { class: 'splash-text' }, 'SPLASH! You dunked him!'), ` ${ptsLabel(pts)}. ${run > 1 ? `That's ${run} dunks in a row.` : ''}${run > best && best ? ' New record!' : ''}`);
+      dunks++;
+      const up = dunks >= DUNKS_PER_LEVEL;
+      if (up) { level++; dunks = 0; }
+      saveDailyLevel('dunk', { level, count: dunks });
+      s.count(levelLabel());
+      msg.replaceChildren(h('b', { class: 'splash-text' }, 'SPLASH! You dunked him!'), ` ${ptsLabel(pts)}. ${run > 1 ? `That's ${run} dunks in a row.` : ''}${run > best && best ? ' New record!' : ''}`,
+        up ? h('span', { class: 'level-up' }, `LEVEL UP! Level ${level}: ${level} blanks per card, ${dunkMisses(level)} misses allowed, and he's getting bigger.`) : null);
       actions.replaceChildren(btn('Next card', game, 'primary big'));
       kb.classList.add('done');
     }
@@ -778,7 +808,7 @@ MODES.dunk = function () {
       paintPuzzle();
       showArt();
       svg.classList.add('cheer'); // he stays dry and gloats
-      s.count('');
+      s.count(levelLabel());
       msg.replaceChildren(h('b', { class: 'bad-text' }, 'He stayed dry!'), gaveUp ? ' You gave up this one. The answer is shown above.' : ' Out of throws. The answer is shown above.');
       actions.replaceChildren(btn('Next card', game, 'primary big'));
       kb.classList.add('done');
@@ -907,15 +937,33 @@ MODES.memorize = function () {
   view();
 };
 
-/* ---------------- Hungry Fish (fill in the blank) ---------------- */
+/* ---------------- daily game levels (reset each new day, per device) ---------------- */
+function dailyLevel(game) {
+  const st = LS.get('ff.levels.' + Session.key, {});
+  return st.day === todayStr() && st[game] ? st[game] : { level: 1, count: 0 };
+}
+function saveDailyLevel(game, v) {
+  let st = LS.get('ff.levels.' + Session.key, {});
+  if (st.day !== todayStr()) st = { day: todayStr() };
+  st[game] = v;
+  LS.set('ff.levels.' + Session.key, st);
+}
+
+/* ---------------- Hungry Fish (fill in the blanks) ----------------
+   Level N: N blanks per card, filled one at a time. The fish grows bigger and
+   fiercer each level, and the food dots get a little bigger. */
 const FISH_SVG = `
 <svg viewBox="0 0 64 40" class="fish-svg" aria-hidden="true">
   <path d="M3 7 L17 20 L3 33 Z" class="fish-tail"/>
   <ellipse cx="32" cy="20" rx="20" ry="14" class="fish-body"/>
-  <path d="M25 8 Q33 0 41 8" class="fish-fin"/>
+  <path d="M22 9 Q25 20 22 31 M30 7 Q33 20 30 33" class="f-stripes"/>
+  <path d="M25 8 Q33 2 41 8" class="fish-fin"/>
+  <path d="M19 10 L22 1 L27 8 L31 -1 L35 8 L40 1 L43 10" class="f-spikes"/>
   <path d="M26 24 Q31 30 36 25" class="fish-fin2"/>
-  <circle cx="42" cy="14" r="3.6" fill="#fff"/><circle cx="43" cy="14" r="1.8" fill="#1d1d1d"/>
+  <circle cx="42" cy="14" r="3.6" class="f-eye-w"/><circle cx="43" cy="14" r="1.8" class="f-eye-p"/>
+  <path d="M37.5 9.5 L46.5 12.5" class="f-brow"/>
   <path d="M49 20 L60 12.5 L60 27.5 Z" class="fish-mouth"/>
+  <path d="M51 18.6 L53 15.8 L54.3 19 Z M54.6 17.6 L56.6 14.6 L57.8 18 Z M51 21.4 L53 24.2 L54.3 21 Z M54.6 22.4 L56.6 25.4 L57.8 22 Z" class="f-teeth"/>
 </svg>`;
 
 function wordBankFor(cards) {
@@ -931,8 +979,19 @@ function matchCase(w, model) {
   if (/^[a-z]/.test(model) && /^[A-Z][a-z]/.test(w)) return w[0].toLowerCase() + w.slice(1);
   return w;
 }
-// Picks one word of the answer to blank out, plus three look-alike wrong choices.
-function pickBlank(card, bank) {
+function wordDistractors(answer, bank) {
+  const low = answer.toLowerCase(), isNum = /^\d+$/.test(answer), seen = new Set([low]), ds = [];
+  for (const w of shuffle(bank)) {
+    const k = w.toLowerCase();
+    if (seen.has(k) || /^\d+$/.test(w) !== isNum || Math.abs(w.length - answer.length) > 3) continue;
+    seen.add(k); ds.push(matchCase(w, answer));
+    if (ds.length >= 3) break;
+  }
+  return ds;
+}
+// Picks up to n words of the answer to blank out (spread apart), each with three wrong choices.
+// Short answers (3 words or fewer) become a single whole-answer blank.
+function pickBlanks(card, bank, n) {
   const { front, back } = sides(card);
   const toks = back.split(/(\s+)/);
   const cands = [];
@@ -940,28 +999,24 @@ function pickBlank(card, bank) {
     const m = t.match(/^([^A-Za-z0-9]*)([A-Za-z0-9](?:[A-Za-z0-9'-]*[A-Za-z0-9])?)([^A-Za-z0-9]*)$/);
     if (m && m[2].replace(/'/g, '').length >= 4 && !STOP.has(m[2].toLowerCase())) cands.push({ i, lead: m[1], word: m[2], tail: m[3] });
   });
-  const wordCount = toks.filter(t => t.trim()).length;
-  const whole = () => ({ clue: front, before: '', after: '', answer: back, whole: true, choices: shuffle([back].concat(distractors(card, 3))) });
-  if (wordCount <= 3 || !cands.length) return whole();
-  const longer = cands.filter(c => c.word.length >= 5);
-  const pc = pick(longer.length ? longer : cands), answer = pc.word, low = answer.toLowerCase();
-  const isNum = /^\d+$/.test(answer), seen = new Set([low]), ds = [];
-  for (const w of shuffle(bank)) {
-    const k = w.toLowerCase();
-    if (seen.has(k) || /^\d+$/.test(w) !== isNum || Math.abs(w.length - answer.length) > 3) continue;
-    seen.add(k); ds.push(matchCase(w, answer));
-    if (ds.length >= 3) break;
-  }
-  if (!ds.length) return whole();
-  const before = toks.slice(0, pc.i).join('') + pc.lead, after = pc.tail + toks.slice(pc.i + 1).join('');
-  return { clue: front, before, after, answer, whole: false, choices: shuffle([answer].concat(ds)) };
+  const whole = () => ({ clue: front, whole: true, toks: null, blanks: [{ answer: back, choices: shuffle([back].concat(distractors(card, 3))) }] });
+  if (toks.filter(t => t.trim()).length <= 3 || !cands.length) return whole();
+  const ordered = shuffle(cands.filter(c => c.word.length >= 5)).concat(shuffle(cands.filter(c => c.word.length < 5)));
+  const chosen = [];
+  for (const c of ordered) { if (chosen.length >= n) break; if (!chosen.some(x => Math.abs(x.i - c.i) <= 2)) chosen.push(c); }
+  for (const c of ordered) { if (chosen.length >= n) break; if (!chosen.includes(c)) chosen.push(c); }
+  const blanks = chosen.sort((a, b) => a.i - b.i)
+    .map(c => Object.assign({}, c, { answer: c.word, choices: shuffle([c.word].concat(wordDistractors(c.word, bank))) }))
+    .filter(b => b.choices.length > 1);
+  return blanks.length ? { clue: front, whole: false, toks, blanks } : whole();
 }
 
 MODES.chomp = function () {
   const base = needCards(2, 'Hungry Fish'); if (!base) return;
   const s = screen({ title: 'Hungry Fish', noProgress: true, cls: 'compact' });
   const DOTS = 10, LIVES = 3, bank = wordBankFor(Cards.list);
-  let order = prioritize(base), idx = 0, level = 1, eaten = 0, lives = LIVES, score = 0, keyFn = null, dots = [];
+  let level = dailyLevel('chomp').level;
+  let order = prioritize(base), idx = 0, eaten = 0, lives = LIVES, score = 0, keyFn = null, dots = [];
   const onKey = e => { if (keyFn && /^[1-4]$/.test(e.key)) keyFn(+e.key - 1); };
   document.addEventListener('keydown', onKey);
   onCleanup(() => document.removeEventListener('keydown', onKey));
@@ -973,6 +1028,15 @@ MODES.chomp = function () {
   const area = h('div', { class: 'chomp-area' });
   s.set([hud, track, area]);
 
+  // Level 1: a small, pale, weak fish. Each level: bigger, brighter, fiercer (stripes, teeth, spikes, an angry brow).
+  const fishW = () => Math.min(34 + (level - 1) * 10, 92);
+  function styleFish() {
+    const w = fishW(), hgt = Math.round(w * 0.625);
+    fish.className = 'fish tier-' + Math.min(level, 6);
+    Object.assign(fish.style, { width: w + 'px', height: hgt + 'px', marginTop: -Math.round(hgt / 2) + 'px' });
+    track.style.height = Math.max(66, hgt + 20) + 'px';
+    track.style.setProperty('--dot', Math.min(7 + (level - 1) * 1.6, 16) + 'px');
+  }
   function paintHud() {
     s.count(`Level ${level}`);
     hud.replaceChildren(
@@ -980,9 +1044,10 @@ MODES.chomp = function () {
       h('span', null, `Dots ${eaten}/${DOTS}`),
       h('span', null, `Score ${score}`));
   }
-  function placeFish() { fish.style.left = eaten === 0 ? '4px' : `calc(${dotX(eaten - 1)}% - 46px)`; }
+  function placeFish() { fish.style.left = eaten === 0 ? '4px' : `calc(${dotX(eaten - 1)}% - ${fishW() - 8}px)`; }
   function resetTrack() {
     eaten = 0;
+    styleFish();
     dots = Array.from({ length: DOTS }, (_, i) => h('span', { class: 'dot', style: { left: dotX(i) + '%' } }));
     track.replaceChildren(...dots, fish);
     placeFish(); paintHud();
@@ -991,56 +1056,81 @@ MODES.chomp = function () {
 
   function question() {
     if (idx >= order.length) { order = prioritize(base); idx = 0; }
-    const c = order[idx++], pz = pickBlank(c, bank);
-    let answered = false;
-    const blank = h('span', { class: 'blank' }, ' ');
-    const sentence = pz.whole
-      ? h('div', { class: 'chomp-sentence whole' }, blank)
-      : h('div', { class: 'chomp-sentence' }, pz.before, blank, pz.after);
+    const c = order[idx++], pz = pickBlanks(c, bank, level);
+    const spans = pz.blanks.map(() => h('span', { class: 'blank' }, ' '));
+    let sentence;
+    if (pz.whole) sentence = h('div', { class: 'chomp-sentence whole' }, spans[0]);
+    else {
+      const at = new Map(pz.blanks.map((b, j) => [b.i, j]));
+      sentence = h('div', { class: 'chomp-sentence' }, pz.toks.map((t, i) => at.has(i)
+        ? [pz.blanks[at.get(i)].lead, spans[at.get(i)], pz.blanks[at.get(i)].tail] : t));
+    }
+    const choicesBox = h('div', { class: 'chomp-choices' + (pz.whole ? ' whole' : '') });
     const fb = h('div', { class: 'feedback' });
-    const btns = pz.choices.map((ch, i) => {
-      const b = h('button', { type: 'button', class: 'choice chomp-choice' + (pz.whole ? ' t-' + textSize(ch) : '') }, ch);
-      b.onclick = () => choose(i);
-      return b;
-    });
-    function choose(i) {
-      if (answered || i >= btns.length) return;
-      answered = true; keyFn = null;
-      const ok = pz.choices[i] === pz.answer;
-      btns.forEach((b, k) => { b.disabled = true; if (pz.choices[k] === pz.answer) b.classList.add('right'); });
-      blank.textContent = pz.answer; blank.classList.add(ok ? 'ok' : 'bad');
-      recordResult(c.id, ok);
-      if (ok) {
-        score++; eaten++;
+    const step = pz.blanks.length > 1 ? h('p', { class: 'muted small center chomp-step' }) : null;
+    let k = 0, rightCount = 0, allRight = true, finished = false;
+
+    function showBlank() {
+      spans.forEach((sp, j) => sp.classList.toggle('active', j === k));
+      if (step) step.textContent = `Blank ${k + 1} of ${pz.blanks.length}`;
+      const bl = pz.blanks[k];
+      let answered = false;
+      const btns = bl.choices.map((ch, i) => {
+        const b = h('button', { type: 'button', class: 'choice chomp-choice' + (pz.whole ? ' t-' + textSize(ch) : '') }, ch);
+        b.onclick = () => choose(i);
+        return b;
+      });
+      function choose(i) {
+        if (answered || i >= btns.length) return;
+        answered = true; keyFn = null;
+        const ok = bl.choices[i] === bl.answer;
+        btns.forEach((b, j) => { b.disabled = true; if (bl.choices[j] === bl.answer) b.classList.add('right'); });
+        spans[k].textContent = bl.answer; spans[k].classList.remove('active'); spans[k].classList.add(ok ? 'ok' : 'bad');
+        if (ok) { rightCount++; score += PTS.tapRight; paintHud(); setTimeout(nextBlank, 600); }
+        else {
+          allRight = false; btns[i].classList.add('wrong');
+          lives--; paintHud(); bump('hurt');
+          fb.replaceChildren(
+            h('div', { class: 'fb bad' }, lives ? `Not quite. ${lives} ${lives === 1 ? 'heart' : 'hearts'} left.` : 'Out of hearts!'),
+            btn(lives ? 'Continue' : 'See score', lives ? nextBlank : () => { finishCard(false); gameOver(); }));
+        }
+      }
+      keyFn = choose;
+      choicesBox.replaceChildren(...btns);
+      fb.replaceChildren();
+    }
+    function nextBlank() { k++; if (k < pz.blanks.length) showBlank(); else finishCard(true); }
+    // 5 points per right blank, so level 2 pays double and level 3 triple.
+    function finishCard(goOn) {
+      if (finished) return;
+      finished = true;
+      recordResult(c.id, allRight, rightCount ? rightCount * PTS.tapRight : PTS.tryAgain);
+      if (!goOn) return;
+      if (allRight) {
+        eaten++;
         const d = dots[eaten - 1];
         placeFish();
         setTimeout(() => { bump('chomp'); d.classList.add('eaten'); }, 380);
         paintHud();
         setTimeout(eaten >= DOTS ? levelDone : question, 1150);
-      } else {
-        btns[i].classList.add('wrong');
-        lives--; paintHud(); bump('hurt');
-        fb.replaceChildren(
-          h('div', { class: 'fb bad' }, lives ? `Not quite. ${lives} ${lives === 1 ? 'heart' : 'hearts'} left.` : 'Out of hearts!'),
-          btn(lives ? 'Continue' : 'See score', lives ? question : gameOver));
-      }
+      } else question();
     }
-    keyFn = choose;
-    area.replaceChildren(
+    area.replaceChildren(...clean([
       h('div', { class: 'prompt dunk-clue' },
         h('div', { class: 'prompt-top' }, catTag(c), h('span', { class: 'grow' }), speakBtn(pz.clue), starBtn(c.id)),
         h('div', { class: 'prompt-text dunk-clue-text' }, pz.clue)),
-      sentence,
-      h('div', { class: 'chomp-choices' + (pz.whole ? ' whole' : '') }, btns),
-      fb);
+      sentence, step, choicesBox, fb]));
+    showBlank();
   }
   function levelDone() {
+    level++;
+    saveDailyLevel('chomp', { level, count: 0 });
     if (lives < LIVES) lives++;
-    paintHud();
+    s.count(`Level ${level}`);
     area.replaceChildren(resultPanel({
-      big: '★', title: `Level ${level} cleared!`,
-      sub: `The fish ate all ${DOTS} dots.` + (lives === LIVES ? '' : ' You got a heart back.'),
-      buttons: [btn(`Start level ${level + 1}`, () => { level++; resetTrack(); question(); }, 'primary big')],
+      big: '★', title: `Level ${level - 1} cleared!`,
+      sub: `Your fish grew bigger and fiercer. Level ${level} has ${level} blanks per card, worth ${level}× the points.` + (lives === LIVES ? '' : ' You got a heart back.'),
+      buttons: [btn(`Start level ${level}`, () => { resetTrack(); question(); }, 'primary big')],
     }));
   }
   function gameOver() {
@@ -1049,7 +1139,7 @@ MODES.chomp = function () {
     s.count('');
     area.replaceChildren(resultPanel({
       big: String(score), title: record && best ? 'New high score!' : 'Game over',
-      sub: `You reached level ${level}.` + (best && !record ? ` Your best score is ${best}.` : ''),
+      sub: `You're on level ${level} today. Play again to keep going from here.` + (best && !record ? ` Your best score is ${best}.` : ''),
       buttons: [btn('Play again', () => MODES.chomp(), 'primary big'), btn('Back home', () => goHome(), 'ghost')],
     }));
   }
