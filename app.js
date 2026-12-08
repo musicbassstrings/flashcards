@@ -741,7 +741,7 @@ function showInstallHelp() {
 /* ---------------- family: leaderboard, friend streaks, cheers, goal ---------------- */
 let Family = null, familyLoading = null, familyAt = 0;
 const fmtNum = n => Number(n || 0).toLocaleString();
-function weeklyGoal(members) { return Math.max(1, members.length) * (+CFG.weeklyGoalPerPerson || 300); }
+function weeklyGoal(members) { return Math.max(1, members.length) * (+CFG.weeklyGoalPerPerson || 450); }
 function studiedToday(m) { return m.todayXp > 0 || m.days.includes(todayStr()); }
 function myStats() {
   const t = todayStr();
@@ -896,7 +896,7 @@ function goFamily(keep) {
     h('div', { class: 'lb' }, board),
     h('div', { class: 'section-head' }, h('h3', null, 'Friend streaks')),
     h('div', { class: 'fr-list' }, friendRows),
-    h('p', { class: 'muted small center' }, 'Points: 15 for each word you type correctly (and each Dunk Tank word), 5 per word in Memorize typing, 5 for each tapped right answer, 15 for a Match board, 1 for each try. High-fives and nudges show up the next time someone opens the app.')]);
+    h('p', { class: 'muted small center' }, 'Points: 15 for each word you type correctly (2 if the word is also in the question), 10 per Dunk Tank word, 5 per word in Memorize typing, 5 for each tapped right answer, 15 for a Match board, 1 for each try. High-fives and nudges show up the next time someone opens the app.')]);
 }
 
 /* ---------------- browse ---------------- */

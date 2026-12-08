@@ -46,13 +46,15 @@ function wordHits(given, answer) {
   }
   return { words, A, hit };
 }
-const answerWordCount = answer => String(answer).split(/\s+/).filter(w => norm(w)).length;
-// 15 per correct word. A fully correct answer (typos forgiven) counts every word; no correct words is a 1-point try.
-function typedPoints(given, answer, ok) {
-  if (ok) return answerWordCount(answer) * PTS.typedWord;
+// 15 per correct word, but only 2 for a word that also appears in the question (easy to copy).
+// A fully correct answer (typos forgiven) counts every word; no correct words is a 1-point try.
+const COPIED_WORD_PTS = 2;
+function typedPoints(given, answer, ok, prompt) {
+  const inPrompt = new Set(norm(prompt || '').split(' ').filter(Boolean));
   const { A, hit } = wordHits(given, answer);
-  const n = hit.filter((x, i) => x && A[i]).length;
-  return n ? n * PTS.typedWord : PTS.tryAgain;
+  let pts = 0;
+  A.forEach((w, i) => { if (w && (ok || hit[i])) pts += inPrompt.has(w) ? COPIED_WORD_PTS : PTS.typedWord; });
+  return pts || PTS.tryAgain;
 }
 const ptsLabel = n => `+${n} point${n === 1 ? '' : 's'}`;
 
@@ -150,7 +152,7 @@ function askWritten(card, done) {
     if (graded) return;
     graded = true; input.disabled = true; buttons.remove();
     const ok = isCorrect(val, back);
-    const pts = typedPoints(val, back, ok), full = typedPoints(val, back, true);
+    const pts = typedPoints(val, back, ok, front), full = typedPoints(val, back, true, front);
     res.replaceChildren(...clean([
       h('div', { class: 'fb ' + (ok ? 'ok' : 'bad') }, ok ? 'Correct!' : val.trim() ? 'Not quite' : "Here's the answer",
         h('span', { class: 'fb-pts' }, ptsLabel(pts))),
@@ -492,7 +494,7 @@ function runTest(s, cards, types) {
       let ok, pts;
       if (q.t === 'mc') ok = q.answer !== null && q.answer === q.back;
       else if (q.t === 'tf') ok = q.answer === q.truth;
-      else { ok = isCorrect(q.input.value, q.back); q.input.disabled = true; pts = typedPoints(q.input.value, q.back, ok); }
+      else { ok = isCorrect(q.input.value, q.back); q.input.disabled = true; pts = typedPoints(q.input.value, q.back, ok, q.front); }
       if (pts == null) pts = ok ? PTS.tapRight : PTS.tryAgain;
       earned += pts;
       recordResult(q.c.id, ok, pts);
