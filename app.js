@@ -741,7 +741,8 @@ function showInstallHelp() {
 /* ---------------- family: leaderboard, friend streaks, cheers, goal ---------------- */
 let Family = null, familyLoading = null, familyAt = 0;
 const fmtNum = n => Number(n || 0).toLocaleString();
-function weeklyGoal(members) { return Math.max(1, members.length) * (+CFG.weeklyGoalPerPerson || 450); }
+// The whole family's shared weekly target (a fixed total, not per person).
+function weeklyGoal() { return +CFG.weeklyGoal || 8000; }
 function studiedToday(m) { return m.todayXp > 0 || m.days.includes(todayStr()); }
 function myStats() {
   const t = todayStr();

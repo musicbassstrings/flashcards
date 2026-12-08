@@ -521,8 +521,15 @@ function runTest(s, cards, types) {
 }
 
 /* ---------------- Match ---------------- */
+// Match only works well with short cards: fewer than 10 words on each side.
+const MATCH_MAX_WORDS = 9;
+const wordCount = s => String(s).split(/\s+/).filter(Boolean).length;
 MODES.match = function () {
-  const base = needCards(2, 'Match'); if (!base) return;
+  const base = pool().filter(c => wordCount(c.q) <= MATCH_MAX_WORDS && wordCount(c.a) <= MATCH_MAX_WORDS);
+  if (base.length < 2) {
+    toast(`Match uses only short cards (under 10 words on each side). ${base.length ? 'Only 1 card in these categories qualifies' : 'No cards in these categories qualify'}. Try picking more categories.`, 4500);
+    return;
+  }
   const s = screen({ title: 'Match', noProgress: true });
   const key = 'match:' + selectedCats().slice().sort().join('|') + (Prefs.starred ? ':starred' : '') + (Prefs.answerFirst ? ':swap' : '');
   let raf = null;
