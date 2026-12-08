@@ -103,10 +103,53 @@ function needCards(min, label) {
   return null;
 }
 
+/* ---------------- look-alike answer choices (Learn levels 2-4) ---------------- */
+let wordBankCache = null;
+function allWords() {
+  if (!wordBankCache || wordBankCache.list !== Cards.list) wordBankCache = { list: Cards.list, words: wordBankFor(Cards.list) };
+  return wordBankCache.words;
+}
+// A stand-in for one word: a nearby number for numbers, otherwise a similar-length word from the cards.
+function swapWord(core) {
+  if (/^\d+$/.test(core)) {
+    let n;
+    do { n = +core + Math.floor(Math.random() * 61) - 30; } while (n === +core || n < 0);
+    return String(n);
+  }
+  const low = core.toLowerCase(), cap = /^[A-Z]/.test(core);
+  const near = allWords().filter(w => !/^\d+$/.test(w) && w.toLowerCase() !== low && Math.abs(w.length - core.length) <= 3);
+  // prefer words with the same capitalization (names for names, ordinary words for ordinary words)
+  const same = near.filter(w => /^[A-Z]/.test(w) === cap);
+  const opts = same.length ? same : near;
+  return opts.length ? matchCase(pick(opts), core) : null;
+}
+// n wrong choices that copy the real answer with `subs` words swapped (fewer if the answer is short).
+function cloneChoices(card, subs, n) {
+  const back = sides(card).back, toks = back.split(/(\s+)/), out = [], seen = new Set([norm(back)]);
+  const wordIdx = [];
+  toks.forEach((t, i) => { if (/[A-Za-z0-9]/.test(t)) wordIdx.push(i); });
+  const meaty = wordIdx.filter(i => toks[i].replace(/[^A-Za-z0-9']/g, '').length >= 3);
+  const k = Math.min(subs, wordIdx.length);
+  for (let tries = 0; k && tries < 50 && out.length < n; tries++) {
+    const spots = shuffle(meaty.length >= k ? meaty : wordIdx).slice(0, k), t2 = toks.slice();
+    spots.forEach(i => {
+      const m = t2[i].match(/^([^A-Za-z0-9']*)(.*?)([^A-Za-z0-9']*)$/), rep = swapWord(m[2]);
+      if (rep) t2[i] = m[1] + rep + m[3];
+    });
+    const cand = t2.join(''), key = norm(cand);
+    if (!seen.has(key)) { seen.add(key); out.push(cand); }
+  }
+  // fall back to ordinary wrong answers if too few look-alikes could be made
+  if (out.length < n) distractors(card, n).forEach(d => { if (out.length < n && !seen.has(norm(d))) { seen.add(norm(d)); out.push(d); } });
+  return out;
+}
+
 /* ---------------- question types ---------------- */
-function askMC(card, done) {
+// opts.subs: make the wrong choices look-alikes of the answer with that many words swapped.
+function askMC(card, done, opts) {
+  opts = opts || {};
   const { front, back } = sides(card);
-  const ds = distractors(card, 3);
+  const ds = opts.subs ? cloneChoices(card, opts.subs, 3) : distractors(card, 3);
   if (!ds.length) return askSelf(card, done);
   const finish = once(done);
   const fb = h('div', { class: 'feedback' });
@@ -132,7 +175,7 @@ function askMC(card, done) {
     choices.forEach(x => { x.b.disabled = true; if (x.ch === back) x.b.classList.add('right'); });
     fb.replaceChildren(btn('Continue', () => finish(false)));
   } }, "I don't know");
-  return h('div', { class: 'q-wrap' }, promptBlock(card, front, 'Choose the answer'),
+  return h('div', { class: 'q-wrap' }, promptBlock(card, front, opts.label || 'Choose the answer'),
     h('div', { class: 'choices' }, choices.map(x => x.b)), idk, fb);
 }
 
@@ -348,14 +391,29 @@ MODES.review = function () {
 };
 
 /* ---------------- Learn (adaptive rounds) ---------------- */
+// Learn levels: level 1 has ordinary wrong choices; on levels 2-4 the wrong choices are copies of the
+// real answer with 3, 2, then 1 word swapped. Every 10 correct answers moves up a level (4 is the top).
+// Levels reset each new day, like the games.
+const LEARN_SUBS = { 2: 3, 3: 2, 4: 1 }, LEARN_PER_LEVEL = 10, LEARN_MAX_LEVEL = 4;
+const swapLabel = n => `Pick the exact answer. The others differ by ${n === 1 ? 'one word' : n + ' words'}.`;
 MODES.learn = function () {
   const base = needCards(2, 'Learn'); if (!base) return;
   const s = screen({ title: 'Learn' });
   let candidates = prioritize(base.filter(c => mastery(c.id) !== 'mastered'));
   if (candidates.length < 2) candidates = prioritize(base);
   const items = candidates.slice(0, 20).map(c => ({ c, stage: 0 }));
-  let round = 0;
-  const prog = () => { s.progress(items.reduce((a, x) => a + x.stage, 0), items.length * 2); s.count(`${items.filter(x => x.stage >= 2).length} / ${items.length} learned`); };
+  let round = 0, { level, count: rightCount } = dailyLevel('learn');
+  const levelText = () => level >= LEARN_MAX_LEVEL ? `Level ${level} (top)` : `Level ${level} · ${rightCount}/${LEARN_PER_LEVEL}`;
+  const prog = () => { s.progress(items.reduce((a, x) => a + x.stage, 0), items.length * 2); s.count(`${levelText()} · ${items.filter(x => x.stage >= 2).length}/${items.length} learned`); };
+  function countRight() {
+    if (level >= LEARN_MAX_LEVEL) return;
+    rightCount++;
+    if (rightCount >= LEARN_PER_LEVEL) {
+      level++; rightCount = 0;
+      toast(`Level up! Level ${level}: the wrong choices now differ by only ${LEARN_SUBS[level] === 1 ? 'one word' : LEARN_SUBS[level] + ' words'}.`, 4000);
+    }
+    saveDailyLevel('learn', { level, count: rightCount });
+  }
 
   function nextRound() {
     const pending = items.filter(x => x.stage < 2);
@@ -367,9 +425,11 @@ MODES.learn = function () {
       prog();
       if (qi >= batch.length) return roundSummary(batch, results);
       const it = batch[qi];
-      const handler = (ok, pts) => { recordResult(it.c.id, ok, pts); if (ok) it.stage++; results.push({ it, ok }); qi++; ask(); };
+      const handler = (ok, pts) => { recordResult(it.c.id, ok, pts); if (ok) { it.stage++; countRight(); } results.push({ it, ok }); qi++; ask(); };
       const long = sides(it.c).back.length > 80;
-      s.set(it.stage === 0 ? askMC(it.c, handler) : long ? askSelf(it.c, handler) : askWritten(it.c, handler));
+      const subs = LEARN_SUBS[level];
+      s.set(it.stage === 0 ? askMC(it.c, handler, subs ? { subs, label: swapLabel(subs) } : {})
+        : long ? askSelf(it.c, handler) : askWritten(it.c, handler));
     };
     ask();
   }
