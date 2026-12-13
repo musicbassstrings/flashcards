@@ -491,6 +491,15 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.4; }
 @keyframes d-swing { 0% { transform: rotate(0); } 35% { transform: rotate(-55deg); } 70% { transform: rotate(75deg); } 100% { transform: rotate(0); } }
 @keyframes d-thrust { 0% { transform: translateX(0); } 30% { transform: translateX(-6px); } 65% { transform: translateX(18px); } 100% { transform: translateX(0); } }
 @keyframes d-hurt { 15% { transform: translateX(-7px) rotate(-6deg); opacity: .45; } 40% { transform: translateX(3px); opacity: 1; } 60% { transform: translateX(-4px); opacity: .5; } 100% { transform: translateX(0); opacity: 1; } }
+.duel-kit { font-size: 13px; }
+.read-box { background: var(--ok-soft); border-radius: 14px; padding: 10px 14px; }
+.read-head { display: flex; align-items: center; justify-content: space-between; margin: -4px -6px 2px 0; }
+.read-go { position: relative; overflow: hidden; }
+.read-go span { position: relative; z-index: 1; }
+.read-go::before { content: ""; position: absolute; inset: 0; width: 0; background: rgba(255, 255, 255, .28); }
+.read-go.filling::before { width: 100%; transition: width var(--read, 3000ms) linear; }
+.read-go.ready::before { display: none; }
+.read-go:disabled { opacity: .75; }
 .duel-time { height: 8px; border-radius: 8px; background: var(--line); overflow: hidden; margin: -4px 0; }
 .duel-time span { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #E8545A, #F6C343 35%, #4CB782); border-radius: 8px; }
 
