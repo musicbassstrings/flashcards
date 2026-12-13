@@ -1250,6 +1250,7 @@ MODES.chomp = function () {
    then the same six again in full plate armor. Higher levels make the wrong answers look
    more and more like the real one (down to about 20% different). */
 const DUEL_FOES_PER_LEVEL = 5, DUEL_MAX_LEVEL = 12, DUEL_LIVES = 3;
+const DUEL_READ_MS_PER_CHAR = 60, DUEL_READ_MIN = 2000, DUEL_READ_MAX = 10000; // reading pause after each answer
 const DUEL_KIT = { 1: 'Staffs', 2: 'Swords', 3: 'Sword & shield', 4: 'Spears', 5: 'Spear & shield', 6: 'Halberds' };
 const DUEL_KIT_LONG = { 1: 'staffs', 2: 'swords', 3: 'swords and shields', 4: 'spears', 5: 'spears and shields', 6: 'halberds' };
 // How different the wrong answers are, by level (1 = completely different answers from other cards).
@@ -1399,7 +1400,8 @@ MODES.duel = function () {
   }
   // After every answer: show the right answer and give a few seconds to read it before moving on.
   function readPause(fb, msg, cls, back, label, next) {
-    const readMs = Math.min(6000, 1500 + back.length * 25);
+    // About 200 words a minute (60 ms per character), at least 2 and at most 10 seconds.
+    const readMs = Math.max(DUEL_READ_MIN, Math.min(DUEL_READ_MAX, back.length * DUEL_READ_MS_PER_CHAR));
     const go = h('button', { class: 'btn primary read-go', type: 'button', disabled: true, style: { '--read': readMs + 'ms' } }, h('span', null, label));
     go.onclick = next;
     fb.replaceChildren(
@@ -1410,7 +1412,8 @@ MODES.duel = function () {
       go);
     requestAnimationFrame(() => go.classList.add('filling'));
     later(() => { go.disabled = false; go.classList.add('ready'); }, readMs);
-    fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    // bring the whole "Read the answer" box (and its button) into view
+    requestAnimationFrame(() => fb.scrollIntoView({ behavior: 'smooth', block: fb.offsetHeight < window.innerHeight - 80 ? 'end' : 'start' }));
   }
 
   function question() {
@@ -1443,6 +1446,7 @@ MODES.duel = function () {
       place(foe, d, 0);
       bar.style.transition = 'none'; bar.style.width = (100 - frac * 100) + '%';
       const ok = i >= 0 && choices[i] === back;
+      window.scrollTo({ top: 0, behavior: 'smooth' }); // show the fight while it plays out
       btns.forEach((b, j) => { b.disabled = true; if (choices[j] === back) b.classList.add('right'); });
       if (ok) {
         const pts = PTS.tapRight * level; // 5 per level
@@ -1456,7 +1460,7 @@ MODES.duel = function () {
         const up = !maxed() && foes >= DUEL_FOES_PER_LEVEL;
         saveDailyLevel('duel', { level, count: foes });
         paintHud();
-        later(() => readPause(fb, `Struck down! ${ptsLabel(pts)}`, 'ok', back, up ? 'Level up!' : 'Next foe', up ? levelUp : question), 600);
+        later(() => readPause(fb, `Struck down! ${ptsLabel(pts)}`, 'ok', back, up ? 'Level up!' : 'Next foe', up ? levelUp : question), 1450);
       } else {
         recordResult(c.id, false);
         if (i >= 0) btns[i].classList.add('wrong');
@@ -1466,7 +1470,7 @@ MODES.duel = function () {
         later(() => { replay(hero, 'hurt'); lives--; paintHud(); }, 420);
         later(() => readPause(fb,
           (i < 0 ? 'Too slow! ' : 'Not quite. ') + (lives ? `${lives} ${lives === 1 ? 'heart' : 'hearts'} left.` : 'Out of hearts!'),
-          'bad', back, lives ? 'Next foe' : 'See score', lives ? question : gameOver), 700);
+          'bad', back, lives ? 'Next foe' : 'See score', lives ? question : gameOver), 1100);
       }
     }
     keyFn = resolve;
