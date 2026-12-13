@@ -92,6 +92,7 @@ const ICONS = {
   flame: 'M12 3c.6 3.2 4.5 5.2 4.5 10a4.5 4.5 0 01-9 0c0-2.3 1.2-3.6 2.2-4.6.1 1.8.9 2.9 2 3.3-.6-3.2.1-6 .3-8.7z',
   sparkle: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
   bell: 'M6 16v-5a6 6 0 0112 0v5l2 2H4z M10 20.5a2 2 0 004 0',
+  swords: 'M4 4l10 10 M20 4L10 14 M7 17l-3 3 M17 17l3 3 M6 14l4 4 M18 14l-4 4',
 };
 const FILLED_ICONS = { starFill: 'star', play: 'play', pause: 'pause' };
 function icon(name) {
@@ -595,6 +596,7 @@ const MODE_LIST = [
   { id: 'match', name: 'Match', desc: 'Race the clock', icon: 'grid' },
   { id: 'dunk', name: 'Dunk Tank', desc: 'Guess letters, dunk the guy', icon: 'drop' },
   { id: 'chomp', name: 'Hungry Fish', desc: 'Fill the blank, feed the fish', icon: 'fish' },
+  { id: 'duel', name: 'Duel', desc: 'Answer right to strike', icon: 'swords' },
   { id: 'memorize', name: 'Memorize', desc: 'Verses and catechism', icon: 'book' },
   { id: 'listen', name: 'Listen', desc: 'Hear questions and answers', icon: 'headphones' },
 ];

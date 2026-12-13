@@ -1243,6 +1243,197 @@ MODES.chomp = function () {
   question();
 };
 
+/* ---------------- Duel (side-view fight: answer right to strike) ----------------
+   A foe marches in while you answer. Right: you strike him down. Wrong or too slow: he strikes you.
+   5 foes per level; weapons by level: staff, sword, sword & shield, spear, halberd.
+   Higher levels give less time and (from level 3) look-alike wrong answers. */
+const DUEL_FOES_PER_LEVEL = 5, DUEL_MAX_LEVEL = 5, DUEL_LIVES = 3;
+const DUEL_WEAPONS = { 1: 'staffs', 2: 'swords', 3: 'swords and shields', 4: 'spears', 5: 'halberds' };
+const DUEL_SUBS = { 3: 3, 4: 2, 5: 1 }; // words changed in the wrong answers
+const DUEL_HERO_X = 62, DUEL_FOE_X = 270, DUEL_REACH = 52, DUEL_WALK = DUEL_FOE_X - DUEL_HERO_X - DUEL_REACH;
+const duelSeconds = (level, chars) => Math.max(8, 22 - 3 * (level - 1)) + Math.min(12, chars / 45);
+
+function duelWeapon(level) {
+  const W = '#8A5A34', M = '#D5DBE3', K = '#2A1D14';
+  if (level === 1) return `<path d="M-12 16 L22 -48" stroke="${W}" stroke-width="4.5" stroke-linecap="round"/>`;
+  if (level <= 3) return `<path d="M0 5 V-2" stroke="#5A3A22" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M-6 -2 H6" stroke="#E2B13C" stroke-width="3" stroke-linecap="round"/>
+    <path d="M0 -2 V-36" stroke="${M}" stroke-width="4" stroke-linecap="round"/><path d="M0 -4 V-34" stroke="${K}" stroke-width=".8" opacity=".35"/>`;
+  if (level === 4) return `<path d="M-30 4 L44 -8" stroke="${W}" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M42 -13 L57 -10 L44 -3 Z" fill="${M}" stroke="${K}" stroke-width="1"/>`;
+  return `<path d="M-4 24 L8 -58" stroke="${W}" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M7 -46 Q23 -52 20 -33 Q14 -38 5 -36 Z" fill="${M}" stroke="${K}" stroke-width="1"/>
+    <path d="M5 -44 L-3 -40" stroke="${M}" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M8 -58 L9.5 -70" stroke="${M}" stroke-width="2.5" stroke-linecap="round"/>`;
+}
+// A fighter facing right with feet at (0,0); `place` positions (and for the foe, mirrors) it.
+function duelFigure(cls, place, tunic, level) {
+  const shield = level === 3
+    ? `<path d="M7 -48 H23 V-35 Q23 -25 15 -20 Q7 -25 7 -35 Z" fill="${tunic}" stroke="#2A1D14" stroke-width="1.5"/>
+       <path d="M15 -46 V-22 M8 -38 H22" stroke="#F4E3B5" stroke-width="2"/>` : '';
+  return `<g class="${cls}" transform="${place}"><g class="mover"><g class="fig">
+    <path d="M-6 0 L-1 -22 L6 0" fill="none" stroke="#3A3A44" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M-2 -43 L-9 -29" stroke="#F2C9A0" stroke-width="4" stroke-linecap="round"/>
+    <path d="M-8 -22 L8 -22 L7 -47 L-7 -47 Z" fill="${tunic}" stroke="#2A1D14" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M-8 -28 H8" stroke="#5A3A22" stroke-width="2.5"/>
+    <circle cx="0" cy="-55" r="7.5" fill="#F2C9A0" stroke="#2A1D14" stroke-width="1.5"/>
+    <circle cx="3.6" cy="-55" r="1.1" fill="#2A1D14"/>
+    <path d="M-8.5 -55 Q-8.5 -66.5 0 -66.5 Q8.5 -66.5 8.5 -55 Z" fill="#C9D0DA" stroke="#2A1D14" stroke-width="1.5"/>
+    <path d="M1.6 -56 V-49.5" stroke="#8C95A3" stroke-width="2"/>
+    ${shield}
+    <g transform="translate(3,-43)"><g class="arm">
+      <path d="M0 0 L11 9" stroke="#F2C9A0" stroke-width="4" stroke-linecap="round"/>
+      <g transform="translate(11,9)">${duelWeapon(level)}</g>
+    </g></g>
+  </g></g></g>`;
+}
+function duelSvg(level) {
+  return `<svg viewBox="0 0 320 160" class="duel-svg" role="img" aria-label="Two fighters face each other">
+    <rect width="320" height="160" fill="#CFEAF8"/>
+    <circle cx="282" cy="30" r="14" fill="#FFE08A"/>
+    <path d="M0 112 Q60 82 120 104 Q190 72 260 100 Q300 88 320 96 V160 H0 Z" fill="#9ED89A"/>
+    <path d="M16 100 V74 H21 V70 H25 V74 H29 V70 H33 V74 H37 V70 H41 V74 H46 V100 Z" fill="#C3CFDC"/>
+    <path d="M27 100 V92 Q31 87 35 92 V100 Z" fill="#9FAEC0"/>
+    <rect y="140" width="320" height="20" fill="#D8B77A"/>
+    <path d="M0 140 H320" stroke="#B08E55" stroke-width="2"/>
+    ${duelFigure('hero', `translate(${DUEL_HERO_X},140)`, '#3A7BD5', level)}
+    ${duelFigure('foe', `translate(${DUEL_FOE_X},140) scale(-1,1)`, '#E8545A', level)}
+  </svg>`;
+}
+
+MODES.duel = function () {
+  const base = needCards(2, 'Duel'); if (!base) return;
+  const s = screen({ title: 'Duel', noProgress: true, cls: 'compact' });
+  let { level, count: foes } = dailyLevel('duel');
+  level = Math.min(level, DUEL_MAX_LEVEL);
+  let lives = DUEL_LIVES, score = 0, order = prioritize(base), idx = 0, keyFn = null, timer = null, pending = [];
+  const later = (fn, ms) => { const t = setTimeout(fn, ms); pending.push(t); return t; };
+  const onKey = e => { if (keyFn && /^[1-4]$/.test(e.key)) keyFn(+e.key - 1); };
+  document.addEventListener('keydown', onKey);
+  onCleanup(() => { document.removeEventListener('keydown', onKey); clearTimeout(timer); pending.forEach(clearTimeout); });
+
+  const hud = h('div', { class: 'chomp-hud' });
+  const art = h('div', { class: 'duel-art' });
+  const bar = h('span');
+  const timeBar = h('div', { class: 'duel-time' }, bar);
+  const area = h('div', { class: 'chomp-area' });
+  let hero, foe;
+  function drawScene() {
+    art.innerHTML = duelSvg(level);
+    hero = art.querySelector('.hero'); foe = art.querySelector('.foe');
+  }
+  const mover = g => g.querySelector('.mover');
+  // Move a fighter along the ground (and optionally tip him over).
+  function place(g, x, ms, ease, extra) {
+    const m = mover(g);
+    m.style.transition = ms ? `transform ${ms}ms ${ease || 'ease-out'}, opacity ${ms}ms` : 'none';
+    m.style.transform = `translateX(${x}px)${extra ? ' ' + extra : ''}`;
+    if (!ms) void m.getBoundingClientRect(); // apply now, so an unfinished walk is really stopped
+  }
+  const replay = (el, cls) => { el.classList.remove(cls); void el.getBoundingClientRect(); el.classList.add(cls); };
+  const attackCls = () => (level === 4 ? 'thrust' : 'swing');
+  function paintHud() {
+    s.count(level >= DUEL_MAX_LEVEL ? `Level ${level} · ${foes} defeated` : `Level ${level} · ${foes}/${DUEL_FOES_PER_LEVEL} foes`);
+    hud.replaceChildren(
+      h('span', { class: 'hearts', 'aria-label': `${lives} of ${DUEL_LIVES} lives left` }, '♥'.repeat(lives), h('span', { class: 'lost' }, '♥'.repeat(DUEL_LIVES - lives))),
+      h('span', null, DUEL_WEAPONS[level][0].toUpperCase() + DUEL_WEAPONS[level].slice(1)),
+      h('span', null, `Score ${score}`));
+  }
+
+  function question() {
+    if (idx >= order.length) { order = prioritize(base); idx = 0; }
+    const c = order[idx++], { front, back } = sides(c);
+    const subs = DUEL_SUBS[level];
+    const ds = subs ? cloneChoices(c, subs, 3) : distractors(c, 3);
+    if (!ds.length) return question();
+    const choices = shuffle([back].concat(ds));
+    const ms = duelSeconds(level, choices.join('').length) * 1000;
+    let answered = false, t0 = 0;
+
+    // a fresh foe marches in
+    const fm = mover(foe);
+    fm.classList.remove('down'); place(foe, 0, 0); fm.style.opacity = '1';
+    bar.style.transition = 'none'; bar.style.width = '100%';
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      t0 = performance.now();
+      place(foe, DUEL_WALK, ms, 'linear');
+      bar.style.transition = `width ${ms}ms linear`; bar.style.width = '0%';
+      timer = setTimeout(() => resolve(-1), ms);
+    }));
+
+    const fb = h('div', { class: 'feedback' });
+    const btns = choices.map((ch, i) => { const b = h('button', { type: 'button', class: 'choice t-' + textSize(ch) }, ch); b.onclick = () => resolve(i); return b; });
+    function resolve(i) {
+      if (answered || !t0) return;
+      answered = true; keyFn = null; clearTimeout(timer);
+      const frac = Math.min(1, (performance.now() - t0) / ms), d = DUEL_WALK * frac;
+      place(foe, d, 0);
+      bar.style.transition = 'none'; bar.style.width = (100 - frac * 100) + '%';
+      const ok = i >= 0 && choices[i] === back;
+      btns.forEach((b, j) => { b.disabled = true; if (choices[j] === back) b.classList.add('right'); });
+      if (ok) {
+        const pts = PTS.tapRight * level; // 5, 10, 15, 20, 25
+        score += pts; recordResult(c.id, true, pts);
+        // lunge, strike, and the foe goes down
+        place(hero, Math.max(0, DUEL_WALK - d), 180);
+        later(() => replay(hero, attackCls()), 170);
+        later(() => { place(foe, d - 22, 550, 'ease-out', 'rotate(-82deg)'); }, 380);
+        later(() => { mover(foe).style.opacity = '0'; place(hero, 0, 450, 'ease-in-out'); }, 1000);
+        foes++;
+        const up = level < DUEL_MAX_LEVEL && foes >= DUEL_FOES_PER_LEVEL;
+        saveDailyLevel('duel', { level, count: foes });
+        paintHud();
+        fb.replaceChildren(h('div', { class: 'fb ok' }, `Struck down! ${ptsLabel(pts)}`));
+        later(up ? levelUp : question, 1500);
+      } else {
+        recordResult(c.id, false);
+        if (i >= 0) btns[i].classList.add('wrong');
+        // the foe closes in and strikes
+        place(foe, DUEL_WALK, 220, 'ease-in');
+        later(() => replay(foe, attackCls()), 210);
+        later(() => { replay(hero, 'hurt'); lives--; paintHud(); }, 420);
+        later(() => {
+          fb.replaceChildren(
+            h('div', { class: 'fb bad' }, (i < 0 ? 'Too slow! ' : 'Not quite. ') + (lives ? `${lives} ${lives === 1 ? 'heart' : 'hearts'} left.` : 'Out of hearts!')),
+            btn(lives ? 'Next foe' : 'See score', lives ? () => { place(foe, 0, 0); question(); } : gameOver));
+        }, 700);
+      }
+    }
+    keyFn = resolve;
+    area.replaceChildren(
+      h('div', { class: 'prompt dunk-clue' },
+        h('div', { class: 'prompt-top' }, catTag(c), h('span', { class: 'grow' }), speakBtn(front), starBtn(c.id)),
+        subs ? h('div', { class: 'prompt-label' }, `The wrong answers differ by ${subs === 1 ? 'one word' : subs + ' words'}.`) : null,
+        h('div', { class: 'prompt-text dunk-clue-text' }, front)),
+      h('div', { class: 'choices' }, btns), fb);
+  }
+  function levelUp() {
+    level++; foes = 0;
+    saveDailyLevel('duel', { level, count: 0 });
+    if (lives < DUEL_LIVES) lives++;
+    drawScene(); paintHud();
+    bar.style.transition = 'none'; bar.style.width = '100%';
+    area.replaceChildren(resultPanel({
+      big: '⚔', title: `Level ${level}!`,
+      sub: `You both fight with ${DUEL_WEAPONS[level]} now. Foes march faster` + (DUEL_SUBS[level] ? `, and the wrong answers differ by only ${DUEL_SUBS[level] === 1 ? 'one word' : DUEL_SUBS[level] + ' words'}.` : '.') + (lives === DUEL_LIVES ? '' : ' You got a heart back.'),
+      buttons: [btn('Fight on', question, 'primary big')],
+    }));
+  }
+  function gameOver() {
+    const best = P.best['max:duel'] || 0, record = score > best;
+    if (record) { P.best['max:duel'] = score; touchDay(); saveProgress(); }
+    s.count('');
+    area.replaceChildren(resultPanel({
+      big: String(score), title: record && best ? 'New high score!' : 'Defeated!',
+      sub: `You reached level ${level} with ${DUEL_WEAPONS[level]} today. Play again to keep going from here.` + (best && !record ? ` Your best score is ${best}.` : ''),
+      buttons: [btn('Play again', () => MODES.duel(), 'primary big'), btn('Back home', () => goHome(), 'ghost')],
+    }));
+  }
+  drawScene(); paintHud();
+  s.set([hud, art, timeBar, area]);
+  question();
+};
+
 /* ---------------- Listen (audio) ---------------- */
 MODES.listen = function () {
   const base = needCards(1, 'Listen'); if (!base) return;
