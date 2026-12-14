@@ -491,6 +491,11 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.4; }
 @keyframes d-swing { 0% { transform: rotate(0); } 35% { transform: rotate(-55deg); } 70% { transform: rotate(75deg); } 100% { transform: rotate(0); } }
 @keyframes d-thrust { 0% { transform: translateX(0); } 30% { transform: translateX(-6px); } 65% { transform: translateX(18px); } 100% { transform: translateX(0); } }
 @keyframes d-hurt { 15% { transform: translateX(-7px) rotate(-6deg); opacity: .45; } 40% { transform: translateX(3px); opacity: 1; } 60% { transform: translateX(-4px); opacity: .5; } 100% { transform: translateX(0); opacity: 1; } }
+.duel-svg .parry .arm { animation: d-parry .75s ease-out; }
+@keyframes d-parry { 0% { transform: rotate(0); } 25%, 70% { transform: rotate(-75deg); } 100% { transform: rotate(0); } }
+.duel-svg .spark { opacity: 0; transform-box: fill-box; transform-origin: center; }
+.duel-svg .spark.flash { animation: d-spark .45s ease-out; }
+@keyframes d-spark { 0% { opacity: 0; transform: scale(.3) rotate(0); } 25% { opacity: 1; transform: scale(1.25) rotate(20deg); } 100% { opacity: 0; transform: scale(.8) rotate(45deg); } }
 .duel-kit { font-size: 13px; }
 .read-box { background: var(--ok-soft); border-radius: 14px; padding: 10px 14px; }
 .read-head { display: flex; align-items: center; justify-content: space-between; margin: -4px -6px 2px 0; }

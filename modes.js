@@ -1250,6 +1250,7 @@ MODES.chomp = function () {
    then the same six again in full plate armor. Higher levels make the wrong answers look
    more and more like the real one (down to about 20% different). */
 const DUEL_FOES_PER_LEVEL = 5, DUEL_MAX_LEVEL = 12, DUEL_LIVES = 3;
+const DUEL_SCROLL_WAIT = 450; // ms to let the page scroll up before the fight plays out
 const DUEL_READ_MS_PER_CHAR = 60, DUEL_READ_MIN = 2000, DUEL_READ_MAX = 10000; // reading pause after each answer
 const DUEL_KIT = { 1: 'Staffs', 2: 'Swords', 3: 'Sword & shield', 4: 'Spears', 5: 'Spear & shield', 6: 'Halberds' };
 const DUEL_KIT_LONG = { 1: 'staffs', 2: 'swords', 3: 'swords and shields', 4: 'spears', 5: 'spears and shields', 6: 'halberds' };
@@ -1356,6 +1357,10 @@ function duelSvg(level) {
     <path d="M0 140 H320" stroke="#B08E55" stroke-width="2"/>
     ${duelFigure('hero', `translate(${DUEL_HERO_X},140)`, '#3A7BD5', level)}
     ${duelFigure('foe', `translate(${DUEL_FOE_X},140) scale(-1,1)`, '#E8545A', level)}
+    <g class="spark-at"><g class="spark">
+      <path d="M0 -13 L3 -3 L13 0 L3 3 L0 13 L-3 3 L-13 0 L-3 -3 Z" fill="#FFD23F" stroke="#F08A00" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M-9 -9 L-5 -5 M9 -9 L5 -5 M-9 9 L-5 5 M9 9 L5 5" stroke="#F08A00" stroke-width="2" stroke-linecap="round"/>
+    </g></g>
   </svg>`;
 }
 
@@ -1388,7 +1393,8 @@ MODES.duel = function () {
     m.style.transform = `translateX(${x}px)${extra ? ' ' + extra : ''}`;
     if (!ms) void m.getBoundingClientRect(); // apply now, so an unfinished walk is really stopped
   }
-  const replay = (el, cls) => { el.classList.remove(cls); void el.getBoundingClientRect(); el.classList.add(cls); };
+  // restart one move, dropping any earlier move so its animation can't win
+  const replay = (el, cls) => { el.classList.remove('swing', 'thrust', 'parry', 'hurt', 'flash'); void el.getBoundingClientRect(); el.classList.add(cls); };
   const attackCls = () => (duelKitNo(level) === 4 || duelKitNo(level) === 5 ? 'thrust' : 'swing');
   const maxed = () => level >= DUEL_MAX_LEVEL;
   function paintHud() {
@@ -1451,26 +1457,37 @@ MODES.duel = function () {
       if (ok) {
         const pts = PTS.tapRight * level; // 5 per level
         score += pts; recordResult(c.id, true, pts);
-        // lunge, strike, and the foe goes down
-        place(hero, Math.max(0, DUEL_WALK - d), 180);
-        later(() => replay(hero, attackCls()), 170);
-        later(() => { place(foe, d - 22, 550, 'ease-out', 'rotate(-82deg)'); }, 380);
-        later(() => { mover(foe).style.opacity = '0'; place(hero, 0, 450, 'ease-in-out'); }, 1000);
+        // Wait for the scroll to the top, then: the foe charges and swings, the hero parries
+        // (sparks fly), the foe staggers back, and the hero lunges and strikes him down.
+        const T = DUEL_SCROLL_WAIT;
+        const hx = Math.max(0, (DUEL_WALK - d) / 2), fx = DUEL_WALK - hx; // where they meet
+        later(() => { place(hero, hx, 320); place(foe, fx, 320, 'ease-in'); }, T);
+        later(() => replay(foe, attackCls()), T + 300);
+        later(() => replay(hero, 'parry'), T + 330);
+        later(() => {
+          art.querySelector('.spark-at').setAttribute('transform', `translate(${DUEL_HERO_X + hx + DUEL_REACH / 2},86)`);
+          replay(art.querySelector('.spark'), 'flash');
+        }, T + 560);
+        later(() => place(foe, fx - 26, 300, 'ease-out'), T + 700); // knocked back
+        later(() => { place(hero, hx + 14, 200); replay(hero, attackCls()); }, T + 1150);
+        later(() => place(foe, fx - 48, 600, 'ease-out', 'rotate(-82deg)'), T + 1380);
+        later(() => { mover(foe).style.opacity = '0'; place(hero, 0, 450, 'ease-in-out'); }, T + 2050);
         foes++;
         const up = !maxed() && foes >= DUEL_FOES_PER_LEVEL;
         saveDailyLevel('duel', { level, count: foes });
         paintHud();
-        later(() => readPause(fb, `Struck down! ${ptsLabel(pts)}`, 'ok', back, up ? 'Level up!' : 'Next foe', up ? levelUp : question), 1450);
+        later(() => readPause(fb, `Struck down! ${ptsLabel(pts)}`, 'ok', back, up ? 'Level up!' : 'Next foe', up ? levelUp : question), DUEL_SCROLL_WAIT + 2450);
       } else {
         recordResult(c.id, false);
         if (i >= 0) btns[i].classList.add('wrong');
         // the foe closes in and strikes
-        place(foe, DUEL_WALK, 220, 'ease-in');
-        later(() => replay(foe, attackCls()), 210);
-        later(() => { replay(hero, 'hurt'); lives--; paintHud(); }, 420);
+        lives--;
+        later(() => place(foe, DUEL_WALK, 260, 'ease-in'), DUEL_SCROLL_WAIT);
+        later(() => replay(foe, attackCls()), DUEL_SCROLL_WAIT + 250);
+        later(() => { replay(hero, 'hurt'); paintHud(); }, DUEL_SCROLL_WAIT + 460);
         later(() => readPause(fb,
           (i < 0 ? 'Too slow! ' : 'Not quite. ') + (lives ? `${lives} ${lives === 1 ? 'heart' : 'hearts'} left.` : 'Out of hearts!'),
-          'bad', back, lives ? 'Next foe' : 'See score', lives ? question : gameOver), 1100);
+          'bad', back, lives ? 'Next foe' : 'See score', lives ? question : gameOver), DUEL_SCROLL_WAIT + 1200);
       }
     }
     keyFn = resolve;
