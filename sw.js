@@ -1,7 +1,7 @@
 // Offline support. Every request checks GitHub for a newer copy first ("no-cache"
 // skips the browser's 10-minute cache), so updates show up on the next open.
 // When there is no connection, the last saved copy is used instead.
-const CACHE = 'ff-v3';
+const CACHE = 'ff-v4';
 const ASSETS = ['./', 'index.html', 'styles.css', 'config.js', 'avatars.js', 'app.js', 'modes.js',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
@@ -13,7 +13,8 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    // Only this app's old caches: the stock game shares this web address and its caches start with "sg-".
+    .then(keys => Promise.all(keys.filter(k => k.startsWith('ff-') && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
