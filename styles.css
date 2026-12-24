@@ -415,6 +415,10 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.4; }
 @keyframes err { 30% { background: var(--bad-soft); transform: translateX(-3px); } 70% { background: var(--bad-soft); transform: translateX(3px); } }
 .mw.err { display: inline-block; }
 .type-input { text-align: center; }
+.mem-typing { position: relative; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.mem-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -6px 0; }
+.mem-bar p { margin: 0; text-align: left; }
+.mem-bar .btn { flex: none; min-height: 36px; padding: 6px 12px; }
 .mem-nav { display: flex; gap: 8px; align-items: center; }
 .mem-nav .btn { flex: none; padding: 10px 12px; min-height: 44px; }
 .mem-nav select { flex: 1; }

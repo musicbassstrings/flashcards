@@ -997,7 +997,41 @@ MODES.memorize = function () {
     const stat = h('p', { class: 'muted center small' }, `0 / ${words.length} words`);
     const input = h('input', { class: 'input type-input', type: 'text', placeholder: 'Type the first letter of each word', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'First letters' });
     const after = h('div', { class: 'stack' });
-    const mark = () => { words.forEach((w, k) => w.el.classList.toggle('cur', k === pos && !finished)); stat.textContent = `${pos} / ${words.length} words · ${slips} slip${slips === 1 ? '' : 's'}`; };
+    const card = h('div', { class: 'study-card mem mem-typing' }, text);
+    const mark = () => {
+      words.forEach((w, k) => w.el.classList.toggle('cur', k === pos && !finished));
+      stat.textContent = `${pos} / ${words.length} words · ${slips} slip${slips === 1 ? '' : 's'}`;
+      if (!finished && words[pos]) keepInCard(words[pos].el);
+    };
+    // Scroll only inside the passage box (never the page), so the typing box stays put
+    // and the current blank stays visible above the iPhone keyboard.
+    function keepInCard(el) {
+      const top = el.offsetTop, bottom = top + el.offsetHeight, pad = 30;
+      if (top - pad < card.scrollTop) card.scrollTop = Math.max(0, top - pad);
+      else if (bottom + pad > card.scrollTop + card.clientHeight) card.scrollTop = bottom + pad - card.clientHeight;
+    }
+    function fit() {
+      if (!card.isConnected) { cleanupFit(); return; }
+      if (finished) card.style.maxHeight = '';
+    }
+    // Bring the typing box to the top of the screen, with the passage right under it.
+    function toTop() {
+      if (finished || !card.isConnected) return;
+      const vv = window.visualViewport, vh = vv ? vv.height : window.innerHeight;
+      const prompt = input.previousElementSibling, inTop = input.getBoundingClientRect().top + window.scrollY;
+      const pTop = prompt ? prompt.getBoundingClientRect().top + window.scrollY : inTop;
+      // keep the question in view too, if there's still room for a few lines of the passage
+      const y = (inTop - pTop) + 230 < vh ? pTop - 8 : inTop - 8;
+      card.style.maxHeight = Math.max(120, vh - (inTop - y) - input.offsetHeight - stat.offsetHeight - 40) + 'px';
+      if (words[pos]) keepInCard(words[pos].el);
+      if (Math.abs(window.scrollY - y) > 4) window.scrollTo(0, y);
+    }
+    // when the keyboard opens or closes, re-fit the passage box under the typing box
+    const onVV = () => { fit(); clearTimeout(onVV.t); onVV.t = setTimeout(toTop, 80); };
+    const cleanupFit = () => { if (window.visualViewport) window.visualViewport.removeEventListener('resize', onVV); window.removeEventListener('resize', onVV); };
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', onVV);
+    window.addEventListener('resize', onVV);
+    onCleanup(cleanupFit);
     function reveal(w, cls) { w.el.classList.remove('masked', 'cur'); w.el.classList.add(cls); }
     function handle(ch) {
       if (finished || !/[a-z0-9]/.test(ch)) return;
@@ -1012,7 +1046,7 @@ MODES.memorize = function () {
       mark();
     }
     function complete() {
-      finished = true; input.disabled = true; hintBtn.remove();
+      finished = true; input.disabled = true; input.blur(); hintBtn.remove(); fit();
       const acc = words.length ? Math.round(clean1 / words.length * 100) : 100;
       const pts = typed ? typed * PTS.letterWord : PTS.tryAgain; // 5 per word typed (not words shown by hints)
       recordResult(c.id, acc >= 90, pts);
@@ -1024,11 +1058,14 @@ MODES.memorize = function () {
     }
     input.addEventListener('input', () => { const v = input.value; input.value = ''; for (const ch of v) handle(ch.toLowerCase()); });
     const hintBtn = h('button', { class: 'btn ghost', type: 'button', onclick: () => { if (finished) return; slips++; reveal(words[pos], 'bad'); tries = 0; pos++; if (pos >= words.length) complete(); mark(); input.focus(); } }, icon('bulb'), ' Show word');
-    s.set([promptBlock(c, front, 'Type the first letter of each word'), h('div', { class: 'study-card mem' }, text), stat, input,
-      h('div', { class: 'row-btns' }, btn('Back', view, 'ghost'), hintBtn), after]);
+    // The typing box sits ABOVE the passage, so the phone keyboard never pushes the blanks out of view.
+    input.addEventListener('focus', () => setTimeout(toTop, 350));
+    s.set([promptBlock(c, front, 'Type the first letter of each word'),
+      input, h('div', { class: 'mem-bar' }, stat, hintBtn), card,
+      h('div', { class: 'row-btns' }, btn('Back', view, 'ghost')), after]);
     if (!words.length) complete();
     mark();
-    setTimeout(() => input.focus(), 60);
+    setTimeout(() => { input.focus(); toTop(); }, 60);
   }
   view();
 };
