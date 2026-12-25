@@ -937,11 +937,32 @@ MODES.dunk = function () {
 function mulberry(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function tokenize(text) {
   return String(text).split(/(\s+)/).filter(x => x !== '').map(t => {
-    if (/^\s+$/.test(t)) return { space: true };
+    if (/^\s+$/.test(t)) return { space: true, t };
     const m = t.match(/^([^a-z0-9]*)([a-z0-9]?)(.*)$/i);
     return { t, lead: m[1], first: m[2], rest: m[3], key: m[2].toLowerCase() };
   });
 }
+// Phrase number for each token: a phrase ends at , ; : . ? ! (after 3+ words), at a line break
+// (after 2+ words), after a lone dash (so "Reference —" is its own phrase), or at 12 words.
+function phraseOf(toks) {
+  const out = []; let ch = 0, n = 0, brk = false;
+  toks.forEach(t => {
+    if (t.space) { if (/\n/.test(t.t) && n >= 2) brk = true; out.push(ch); return; }
+    if (brk) { ch++; n = 0; brk = false; }
+    out.push(ch);
+    if (t.key) n++;
+    if (n >= 12 || (n >= 3 && /[,;:.?!]["'”’)\]]*$/.test(t.t)) || (n >= 1 && /^[—–-]+$/.test(t.t))) brk = true;
+  });
+  // fold a last phrase of 0-1 words into the one before it
+  if (ch > 0 && toks.filter((t, k) => t.key && out[k] === ch).length < 2) for (let k = 0; k < out.length; k++) if (out[k] === ch) out[k] = ch - 1;
+  return out;
+}
+// Typing ladder, remembered per card on this device: 90%+ on the first try moves up a level, under 70% moves down.
+const MEM_MAX_LEVEL = 4, MEM_UP = 90, MEM_DOWN = 70, MEM_BUILD_WINDOW = 4;
+const MEM_LEVEL_TEXT = ['', 'a third of the words are hidden', 'two thirds of the words are hidden', 'only the first word of each phrase is shown', 'every word is hidden'];
+function memLevels() { return LS.get('ff.mem.' + Session.key, {}); }
+function memLevel(id) { return Math.min(MEM_MAX_LEVEL, Math.max(1, +memLevels()[id] || 1)); }
+function saveMemLevel(id, v) { const st = memLevels(); st[id] = v; LS.set('ff.mem.' + Session.key, st); }
 function maskedWord(tok, showFirst) {
   return h('span', { class: 'mw masked', onclick: e => e.currentTarget.classList.toggle('peek') },
     tok.lead, h('span', { class: showFirst ? 'mw-first' : 'mw-hide' }, tok.first), h('span', { class: 'mw-hide' }, tok.rest));
@@ -959,7 +980,7 @@ MODES.memorize = function () {
     const c = base[i], { front, back } = sides(c);
     const toks = tokenize(back);
     const wordIdx = toks.map((t, k) => t.key ? k : -1).filter(k => k >= 0);
-    const rnd = mulberry(seed * 7919 + i * 131 + level);
+    const rnd = mulberry(seed * 7919 + i * 131); // same order at every level, so each step only adds blanks
     const hideN = Math.round(wordIdx.length * LEVELS[level][1]);
     const order = wordIdx.slice();
     for (let a = order.length - 1; a > 0; a--) { const b = Math.floor(rnd() * (a + 1)); [order[a], order[b]] = [order[b], order[a]]; }
@@ -967,6 +988,7 @@ MODES.memorize = function () {
     const text = h('div', { class: 'mem-text t-' + textSize(back) },
       toks.map((t, k) => t.space ? ' ' : hidden.has(k) ? maskedWord(t, firstLetters) : h('span', { class: 'mw' }, t.t)));
     const seg = h('div', { class: 'seg' }, LEVELS.map(([l], k) => h('button', { type: 'button', class: 'seg-btn' + (k === level ? ' on' : ''), onclick: () => { level = k; view(); } }, l)));
+    const lv = memLevel(c.id);
     s.set([
       promptBlock(c, front, null),
       h('div', { class: 'study-card mem' }, text, level ? h('p', { class: 'muted small center' }, 'Tap a blank to peek at the word.') : null),
@@ -974,7 +996,9 @@ MODES.memorize = function () {
       h('div', { class: 'options' }, toggleRow('Show first letters', firstLetters, v => { firstLetters = v; view(); })),
       h('div', { class: 'row-btns' },
         level ? btn('New blanks', () => { seed++; view(); }, 'ghost') : null,
-        btn('Type first letters', () => typeIt(c), 'primary')),
+        btn('Phrase by phrase', () => typeIt(c, { build: 1 }), 'ghost')),
+      h('div', { class: 'row-btns' }, btn('Type first letters', () => typeIt(c), 'primary')),
+      h('p', { class: 'muted small center' }, `Typing level ${lv} of ${MEM_MAX_LEVEL}: ${MEM_LEVEL_TEXT[lv]}. Say each word out loud as you type it.`),
       h('div', { class: 'mem-nav' },
         h('button', { class: 'btn ghost', type: 'button', disabled: i === 0, onclick: () => { i--; view(); } }, icon('left'), ' Prev'),
         h('select', { class: 'input select', 'aria-label': 'Choose a card', onchange: e => { i = +e.target.value; view(); } },
@@ -982,20 +1006,44 @@ MODES.memorize = function () {
         h('button', { class: 'btn ghost', type: 'button', disabled: i >= base.length - 1, onclick: () => { i++; view(); } }, 'Next ', icon('right')))]);
   }
 
-  // Type the first letter of each word; the word appears when you get it right.
-  function typeIt(c) {
+  // Type the first letter of each hidden word; the word appears when you get it right.
+  // opt.build = N: build-up round with phrases 1..N (the newest phrase half hidden, the
+  //   MEM_BUILD_WINDOW - 1 phrases before it fully hidden, older ones shown dimmed).
+  // opt.fix = Set of phrase numbers: only those phrases are hidden (practice what was missed).
+  // Neither: a ladder round at the card's saved level.
+  function typeIt(c, opt) {
+    opt = opt || {};
     const { front, back } = sides(c);
-    const toks = tokenize(back);
+    const toks = tokenize(back), ph = phraseOf(toks), nPh = ph.reduce((m, x) => Math.max(m, x), 0) + 1;
+    const level = memLevel(c.id), build = opt.build || 0, fix = opt.fix || null;
+    const wordK = toks.map((t, k) => t.key ? k : -1).filter(k => k >= 0);
+    const hide = new Set(), dim = new Set(); let cutFrom = toks.length;
+    if (build) {
+      const cur = build - 1, from = cur - MEM_BUILD_WINDOW + 1; let alt = 0;
+      toks.forEach((t, k) => {
+        if (t.space) return;
+        const p = ph[k];
+        if (p > cur) { cutFrom = Math.min(cutFrom, k); return; }
+        if (p < from) { dim.add(k); return; }
+        if (!t.key) return;
+        if (p < cur || alt++ % 2) hide.add(k); // newest phrase: every other word, starting with the 2nd
+      });
+    } else if (fix) toks.forEach((t, k) => { if (t.space) return; if (!fix.has(ph[k])) dim.add(k); else if (t.key) hide.add(k); });
+    else if (level >= 4) wordK.forEach(k => hide.add(k));
+    else if (level === 3) wordK.forEach((k, j) => { if (j && ph[k] === ph[wordK[j - 1]]) hide.add(k); });
+    else shuffle(wordK).slice(0, Math.ceil(wordK.length * level / 3)).forEach(k => hide.add(k));
+    if (!build && !fix && !hide.size) wordK.forEach(k => hide.add(k)); // e.g. a one-word answer at level 3
     const words = [];
-    const text = h('div', { class: 'mem-text typing t-' + textSize(back) }, toks.map(t => {
+    const text = h('div', { class: 'mem-text typing t-' + textSize(back) }, toks.map((t, k) => {
+      if (k >= cutFrom) return null;
       if (t.space) return ' ';
-      if (!t.key) return h('span', { class: 'mw' }, t.t);
+      if (!hide.has(k)) return h('span', { class: 'mw' + (dim.has(k) ? ' dim' : '') }, t.t);
       const el = h('span', { class: 'mw masked' }, t.lead, h('span', { class: 'mw-hide' }, t.first), h('span', { class: 'mw-hide' }, t.rest));
-      words.push({ t, el }); return el;
+      words.push({ t, el, p: ph[k], miss: false }); return el;
     }));
     let pos = 0, tries = 0, clean1 = 0, typed = 0, slips = 0, finished = false;
     const stat = h('p', { class: 'muted center small' }, `0 / ${words.length} words`);
-    const input = h('input', { class: 'input type-input', type: 'text', placeholder: 'Type the first letter of each word', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'First letters' });
+    const input = h('input', { class: 'input type-input', type: 'text', placeholder: 'Type the first letter of each blank', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'First letters' });
     const after = h('div', { class: 'stack' });
     const card = h('div', { class: 'study-card mem mem-typing' }, text);
     const mark = () => {
@@ -1036,11 +1084,11 @@ MODES.memorize = function () {
     function handle(ch) {
       if (finished || !/[a-z0-9]/.test(ch)) return;
       const w = words[pos];
-      if (ch === w.t.key) { reveal(w, tries ? 'late' : 'good'); if (!tries) clean1++; typed++; tries = 0; pos++; }
+      if (ch === w.t.key) { if (tries) w.miss = true; reveal(w, tries ? 'late' : 'good'); if (!tries) clean1++; typed++; tries = 0; pos++; }
       else {
         slips++; tries++;
         w.el.classList.remove('err'); void w.el.offsetWidth; w.el.classList.add('err');
-        if (tries >= 3) { reveal(w, 'bad'); tries = 0; pos++; }
+        if (tries >= 3) { w.miss = true; reveal(w, 'bad'); tries = 0; pos++; }
       }
       if (pos >= words.length) complete();
       mark();
@@ -1048,19 +1096,40 @@ MODES.memorize = function () {
     function complete() {
       finished = true; input.disabled = true; input.blur(); hintBtn.remove(); fit();
       const acc = words.length ? Math.round(clean1 / words.length * 100) : 100;
-      const pts = typed ? typed * PTS.letterWord : PTS.tryAgain; // 5 per word typed (not words shown by hints)
-      recordResult(c.id, acc >= 90, pts);
+      let pts = typed * PTS.letterWord; // 5 per word typed (not words shown by hints)
+      const missed = new Set(words.filter(w => w.miss).map(w => w.p));
+      const fixBtn = missed.size ? btn(fix ? 'Practice those again' : 'Practice what I missed', () => typeIt(c, { fix: missed }), 'primary') : null;
+      let msg = `${acc}% on the first try. ` + (acc === 100 ? 'Perfect!' : acc >= MEM_UP ? 'Great job!' : 'Keep practicing.'), more;
+      if (build || fix) {
+        // practice rounds give points but don't count for spaced review or the level
+        if (pts) { addXP(pts); touchDay(); saveProgress(); }
+        if (build) {
+          msg = `Phrase ${build} of ${nPh}: ` + msg;
+          const easy = acc >= MEM_DOWN, last = build >= nPh;
+          more = [last ? btn('Now type it all', () => typeIt(c), 'primary') : btn('Add the next phrase', () => typeIt(c, { build: build + 1 }), easy ? 'primary' : 'ghost'),
+            btn('Same phrases again', () => typeIt(c, { build }), easy || last ? 'ghost' : 'primary')];
+        } else more = [fixBtn, btn('Try the whole passage', () => typeIt(c), missed.size ? 'ghost' : 'primary')];
+      } else {
+        // Ladder round. Levels 3-4 are real recall, so only they count for spaced review.
+        if (level >= 3) { if (!typed) pts = PTS.tryAgain; recordResult(c.id, acc >= MEM_UP, pts); }
+        else if (pts) { addXP(pts); touchDay(); saveProgress(); }
+        const nl = acc >= MEM_UP ? Math.min(MEM_MAX_LEVEL, level + 1) : acc < MEM_DOWN ? Math.max(1, level - 1) : level;
+        if (nl !== level) saveMemLevel(c.id, nl);
+        if (nl > level) msg += ` Level up! Next time ${MEM_LEVEL_TEXT[nl]}.`;
+        else if (nl < level) msg += ` Next time a little easier: ${MEM_LEVEL_TEXT[nl]}.`;
+        more = [fixBtn, btn('Try again', () => typeIt(c), missed.size ? 'ghost' : 'primary'),
+          i < base.length - 1 ? btn('Next card', () => { i++; typeIt(base[i]); }, 'ghost') : null];
+      }
       after.replaceChildren(...clean([
-        h('div', { class: 'fb ' + (acc >= 90 ? 'ok' : 'bad') }, `${acc}% on the first try. ` + (acc === 100 ? 'Perfect!' : acc >= 90 ? 'Great job!' : 'Keep practicing.'), h('span', { class: 'fb-pts' }, ptsLabel(pts))),
-        btn('Try again', () => typeIt(c)),
-        i < base.length - 1 ? btn('Next card', () => { i++; typeIt(base[i]); }, 'ghost') : null,
-        btn('Back to Memorize', view, 'ghost')]));
+        h('div', { class: 'fb ' + (acc >= MEM_UP ? 'ok' : 'bad') }, msg, pts ? h('span', { class: 'fb-pts' }, ptsLabel(pts)) : null),
+        more, btn('Back to Memorize', view, 'ghost')]));
     }
     input.addEventListener('input', () => { const v = input.value; input.value = ''; for (const ch of v) handle(ch.toLowerCase()); });
-    const hintBtn = h('button', { class: 'btn ghost', type: 'button', onclick: () => { if (finished) return; slips++; reveal(words[pos], 'bad'); tries = 0; pos++; if (pos >= words.length) complete(); mark(); input.focus(); } }, icon('bulb'), ' Show word');
+    const hintBtn = h('button', { class: 'btn ghost', type: 'button', onclick: () => { if (finished) return; slips++; words[pos].miss = true; reveal(words[pos], 'bad'); tries = 0; pos++; if (pos >= words.length) complete(); mark(); input.focus(); } }, icon('bulb'), ' Show word');
     // The typing box sits ABOVE the passage, so the phone keyboard never pushes the blanks out of view.
     input.addEventListener('focus', () => setTimeout(toTop, 350));
-    s.set([promptBlock(c, front, 'Type the first letter of each word'),
+    const label = build ? `Phrase by phrase: ${build} of ${nPh}` : fix ? 'Practice what you missed' : `Level ${level} of ${MEM_MAX_LEVEL}: ${MEM_LEVEL_TEXT[level]}`;
+    s.set([promptBlock(c, front, label),
       input, h('div', { class: 'mem-bar' }, stat, hintBtn), card,
       h('div', { class: 'row-btns' }, btn('Back', view, 'ghost')), after]);
     if (!words.length) complete();

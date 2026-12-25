@@ -410,6 +410,7 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.4; }
 .mw.masked.peek .mw-hide { color: var(--primary); }
 .typing .mw.masked .mw-hide { color: transparent; }
 .mw.cur { background: var(--primary-soft); }
+.mw.dim { color: var(--muted); }
 .mw.good { color: var(--ok); } .mw.late { color: var(--warn); } .mw.bad { color: var(--bad); }
 .mw.err { animation: err .35s; }
 @keyframes err { 30% { background: var(--bad-soft); transform: translateX(-3px); } 70% { background: var(--bad-soft); transform: translateX(3px); } }
