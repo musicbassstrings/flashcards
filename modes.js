@@ -997,8 +997,11 @@ MODES.memorize = function () {
       h('div', { class: 'row-btns' },
         level ? btn('New blanks', () => { seed++; view(); }, 'ghost') : null,
         btn('Phrase by phrase', () => typeIt(c, { build: 1 }), 'ghost')),
+      // Typing level picker: starts at 1, moves on its own, but anyone who already knows the passage can jump ahead.
+      h('p', { class: 'label' }, 'Typing level'),
+      h('div', { class: 'seg' }, [1, 2, 3, 4].map(k => h('button', { type: 'button', class: 'seg-btn' + (k === lv ? ' on' : ''), 'aria-label': `Typing level ${k}: ${MEM_LEVEL_TEXT[k]}`, onclick: () => { saveMemLevel(c.id, k); view(); } }, String(k)))),
+      h('p', { class: 'muted small center' }, `Level ${lv}: ${MEM_LEVEL_TEXT[lv]}. It moves up or down as you go. Say each word out loud as you type it.`),
       h('div', { class: 'row-btns' }, btn('Type first letters', () => typeIt(c), 'primary')),
-      h('p', { class: 'muted small center' }, `Typing level ${lv} of ${MEM_MAX_LEVEL}: ${MEM_LEVEL_TEXT[lv]}. Say each word out loud as you type it.`),
       h('div', { class: 'mem-nav' },
         h('button', { class: 'btn ghost', type: 'button', disabled: i === 0, onclick: () => { i--; view(); } }, icon('left'), ' Prev'),
         h('select', { class: 'input select', 'aria-label': 'Choose a card', onchange: e => { i = +e.target.value; view(); } },
